@@ -981,8 +981,10 @@ function liveVals() {
     const s = sim.sig.find((x) => x.tag === n.dataset.tag); if (!s) continue;
     const v = val(s); if (n.textContent !== v && !n.querySelector('input')) n.textContent = v;
     n.classList.toggle('t', v === '1');
-    n.classList.toggle('click', sim.mode === 'manual' && s.d === 'Q');
-    n.classList.toggle('fclick', s.d === 'I' || (sim.mode !== 'manual' && !!n.closest('.psig')));
+    /* manual mode: a Bool Q switches on click; a number Q (axis set point, speed) takes a typed value */
+    const qb = sim.mode === 'manual' && s.d === 'Q' && s.t === 'Bool';
+    n.classList.toggle('click', qb);
+    n.classList.toggle('fclick', s.d === 'I' || (sim.mode === 'manual' && s.d === 'Q' && !qb) || (sim.mode !== 'manual' && !!n.closest('.psig')));
     n.classList.toggle('forced', s.tag in sim.force);
   }
   const fn = $('fNote'); if (fn) { const k = Object.keys(sim.force).length; fn.style.display = k ? '' : 'none'; const c = $('fCnt'); if (c) c.textContent = k; }

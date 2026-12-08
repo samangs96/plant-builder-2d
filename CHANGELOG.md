@@ -53,5 +53,7 @@
   `--option="value"` on its command line).
 - TwinCAT: also finds older Visual Studio shells (2013, 2015).
 - Offline: the zip library is part of the app; nothing is loaded from the internet.
+- Manual mode: a number output (for example a set point) takes a typed value; a Bool output
+  still switches on click.
 
 Earlier versions (v0.2 to v0.5.9) were private test builds.
