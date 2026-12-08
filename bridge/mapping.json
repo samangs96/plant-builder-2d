@@ -1,0 +1,336 @@
+{
+  "endpoint": "opc.tcp://127.0.0.1:4840",
+  "username": "",
+  "password": "",
+  "cycle_ms": 100,
+  "signals": [
+    {
+      "name": "CV1_Run",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CV1_Run\""
+    },
+    {
+      "name": "PE1_Out",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"PE1_Out\""
+    },
+    {
+      "name": "FIL1_Stop",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"FIL1_Stop\""
+    },
+    {
+      "name": "FIL1_Fill",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"FIL1_Fill\""
+    },
+    {
+      "name": "FIL1_Present",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"FIL1_Present\""
+    },
+    {
+      "name": "FIL1_Full",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"FIL1_Full\""
+    },
+    {
+      "name": "CV2_Run",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CV2_Run\""
+    },
+    {
+      "name": "CAP1_Stop",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CAP1_Stop\""
+    },
+    {
+      "name": "CAP1_Down",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CAP1_Down\""
+    },
+    {
+      "name": "CAP1_Present",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CAP1_Present\""
+    },
+    {
+      "name": "CAP1_Up",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CAP1_Up\""
+    },
+    {
+      "name": "CAP1_Dn",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CAP1_Dn\""
+    },
+    {
+      "name": "CU1_Run",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CU1_Run\""
+    },
+    {
+      "name": "CV3_Run",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CV3_Run\""
+    },
+    {
+      "name": "LAB1_Stop",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"LAB1_Stop\""
+    },
+    {
+      "name": "LAB1_Lab",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"LAB1_Lab\""
+    },
+    {
+      "name": "LAB1_Present",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"LAB1_Present\""
+    },
+    {
+      "name": "LAB1_Done",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"LAB1_Done\""
+    },
+    {
+      "name": "CU2_Run",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CU2_Run\""
+    },
+    {
+      "name": "CV4_Run",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"CV4_Run\""
+    },
+    {
+      "name": "PE2_Out",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"PE2_Out\""
+    },
+    {
+      "name": "PSH1_Push",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"PSH1_Push\""
+    },
+    {
+      "name": "PSH1_Present",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"PSH1_Present\""
+    },
+    {
+      "name": "PSH1_Bad",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"PSH1_Bad\""
+    },
+    {
+      "name": "PSH1_Ext",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"PSH1_Ext\""
+    },
+    {
+      "name": "PSH1_Ret",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"PSH1_Ret\""
+    },
+    {
+      "name": "TK1_Lvl",
+      "dir": "to",
+      "type": "Int",
+      "node": "ns=3;s=\"PlantIO\".\"TK1_Lvl\""
+    },
+    {
+      "name": "TK1_LSH",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"TK1_LSH\""
+    },
+    {
+      "name": "TK1_LSL",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"TK1_LSL\""
+    },
+    {
+      "name": "XV1_Open",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"XV1_Open\""
+    },
+    {
+      "name": "XV1_ZSO",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"XV1_ZSO\""
+    },
+    {
+      "name": "XV1_ZSC",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"XV1_ZSC\""
+    },
+    {
+      "name": "FAN1_Run",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"FAN1_Run\""
+    },
+    {
+      "name": "LT1_R",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"LT1_R\""
+    },
+    {
+      "name": "LT1_Y",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"LT1_Y\""
+    },
+    {
+      "name": "LT1_G",
+      "dir": "from",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"LT1_G\""
+    },
+    {
+      "name": "OP1_Start",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"OP1_Start\""
+    },
+    {
+      "name": "OP1_Stop",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"OP1_Stop\""
+    },
+    {
+      "name": "OP1_EStop",
+      "dir": "to",
+      "type": "Bool",
+      "node": "ns=3;s=\"PlantIO\".\"OP1_EStop\""
+    }
+  ],
+  "plant": [
+    {
+      "id": "CV1",
+      "type": "conv"
+    },
+    {
+      "id": "SRC1",
+      "type": "src",
+      "lane": "CV1",
+      "ctl": "auto"
+    },
+    {
+      "id": "PE1",
+      "type": "pe",
+      "lane": "CV1"
+    },
+    {
+      "id": "FIL1",
+      "type": "filler",
+      "lane": "CV1",
+      "stopper": true
+    },
+    {
+      "id": "CV2",
+      "type": "conv"
+    },
+    {
+      "id": "CAP1",
+      "type": "capper",
+      "lane": "CV2",
+      "stopper": true
+    },
+    {
+      "id": "CU1",
+      "type": "curve"
+    },
+    {
+      "id": "CV3",
+      "type": "conv"
+    },
+    {
+      "id": "LAB1",
+      "type": "labeler",
+      "lane": "CV3",
+      "stopper": true
+    },
+    {
+      "id": "CU2",
+      "type": "curve"
+    },
+    {
+      "id": "CV4",
+      "type": "conv"
+    },
+    {
+      "id": "PE2",
+      "type": "pe",
+      "lane": "CV4"
+    },
+    {
+      "id": "PSH1",
+      "type": "pusher",
+      "lane": "CV4",
+      "stopper": false
+    },
+    {
+      "id": "EX1",
+      "type": "sink",
+      "lane": "CV4"
+    },
+    {
+      "id": "TK1",
+      "type": "tank"
+    },
+    {
+      "id": "XV1",
+      "type": "valve",
+      "auto": "fill",
+      "from": "",
+      "to": "TK1"
+    },
+    {
+      "id": "FAN1",
+      "type": "fan"
+    },
+    {
+      "id": "LT1",
+      "type": "light"
+    },
+    {
+      "id": "OP1",
+      "type": "panel"
+    }
+  ]
+}

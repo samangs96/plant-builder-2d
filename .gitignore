@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+web/
+winapp/page/
+__pycache__/
+*.log
+test/shots/
+test/tmp/
+bridge/web/index.html

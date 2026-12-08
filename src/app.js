@@ -1,0 +1,1132 @@
+/* Plant Builder 2D - editor and run page. */
+(function () {
+'use strict';
+const PB = window.PB, ART = window.ART, $ = (id) => document.getElementById(id);
+const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const KEY = 'pb2.scene.v1';
+const svg = $('cv');
+let scene, sim, R, sel = null, mode = 'run', playing = true, speed = 1, zoom = 1, showTags = false, drag = null, pressed = null;
+const undo = [];
+let DL = null;
+(async () => { try { if (window.claude && window.claude.use) DL = await window.claude.use('downloads'); } catch (e) { DL = null; } })();
+
+/* ---------- property editors ---------- */
+const F = (k, label, type, a, b, c) => ({ k, label, type, a, b, c });
+const W = (f, when) => Object.assign(f, { when }); /* field shown only when when(el) is true */
+const LINM = (el) => el.move === 'down' || el.move === 'across';
+const COLORS = ['green', 'red', 'yellow', 'blue', 'white', 'black'];
+const COLL = { green: 'Green', red: 'Red', yellow: 'Yellow', blue: 'Blue', white: 'White', black: 'Black' };
+const DUR = (l) => F('dur', l, 'num', 0.1, 60, 0.1), STOP = F('stopper', 'Stopper holds product', 'bool');
+const ANG = F('a', 'Angle (°)', 'num', -360, 360, 5);
+const NC = F('inv', 'Output NC (0 = seen)', 'bool'), FAULT = F('fault', 'Fault', 'sel', ['none', 'zero', 'one', 'freeze']);
+const ENC = F('enc', 'Encoder output (Enc, DINT)', 'bool'), ENCP = W(F('ppmm', 'Encoder pulses per mm', 'num', 0.01, 1000, 0.01), (el) => el.enc);
+const FMT = F('fmt', 'Analog value', 'sel', ['s7', 'tc', 'eng', 'real']);
+const PROPS = {
+  conv: [F('len', 'Length', 'num', 20, 4000, 10), ANG, F('speed', 'Speed (px/s)', 'num', 0, 400, 5), F('bw', 'Belt width', 'num', 20, 140, 2), ENC, ENCP],
+  curve: [F('turn', 'Turn', 'sel', ['R', 'L']), F('deg', 'Sweep (°)', 'sel', [45, 90, 135, 180]), F('r', 'Radius', 'num', 30, 400, 5), F('a', 'Start angle (°)', 'num', -360, 360, 5), F('speed', 'Speed (px/s)', 'num', 0, 400, 5), F('bw', 'Belt width', 'num', 20, 140, 2), ENC, ENCP],
+  src: [F('prod', 'Product', 'sel', PB.PTYPES), F('every', 'One every (s)', 'num', 0.3, 60, 0.1), F('bad', 'Defective (%)', 'num', 0, 100, 1), F('ctl', 'Feeder', 'sel', ['auto', 'plc'])],
+  sink: [F('cnt', 'Product counter (Cnt, DINT)', 'bool')],
+  pe: [F('kind', 'Type', 'sel', ['diffuse', 'retro', 'through']), F('laser', 'Laser light', 'bool'), NC, FAULT],
+  prox: [F('sense', 'Type', 'sel', ['inductive', 'capacitive']), NC, FAULT],
+  dist: [F('sense', 'Type', 'sel', ['ultrasonic', 'laser']), F('out', 'Output', 'sel', ['both', 'digital', 'analog']),
+    F('sp', 'Switch point (mm)', 'num', 10, 10000, 10), F('range', 'Analog range (mm)', 'num', 50, 20000, 10), F('mount', 'Height over the belt (mm)', 'num', 50, 5000, 10),
+    FMT, NC, FAULT],
+  vision: [F('check', 'Checks', 'sel', ['good', 'present', 'type', 'filled', 'closed', 'labeled']), F('ptype', 'Expected product', 'sel', PB.PTYPES),
+    F('trig', 'Trigger', 'sel', ['self', 'ext']), F('dur', 'Inspection time (s)', 'num', 0.02, 5, 0.01)],
+  scale: [F('len', 'Platform length', 'num', 20, 400, 5), F('cap', 'Full scale (g)', 'num', 10, 1e6, 10), FMT, F('noise', 'Noise (% of full scale)', 'num', 0, 20, 0.1), FAULT],
+  filler: [DUR('Fill time (s)'), STOP, F('tank', 'Supply tank', 'ref', 'tank'), F('vol', 'Litres per product', 'num', 0.1, 1000, 0.1)],
+  doser: [DUR('Dose time (s)'), STOP], capper: [DUR('Stroke time (s)'), STOP], labeler: [DUR('Label time (s)'), STOP],
+  palletizer: [DUR('Load time (s)'), STOP], wrapper: [DUR('Wrap time (s)'), STOP],
+  pusher: [DUR('Stroke time (s)'), F('side', 'Mounted on', 'sel', ['R', 'L']), F('bin', 'Reject bin', 'bool')],
+  robot: [F('mode', 'Job', 'sel', ['move', 'palletize', 'assemble']), F('from', 'Pick from end of', 'ref', 'lane'), F('to', 'Place on', 'ref', 'lane'),
+    F('at', 'Place at (px, -1 = nearest)', 'num', -1, 4000, 5), F('reach', 'Reach', 'num', 60, 400, 5), F('dur', 'Cycle time (s)', 'num', 0.5, 30, 0.1)],
+  fan: [F('size', 'Size', 'num', 0.5, 3, 0.1)], light: [], panel: [],
+  tank: [F('w', 'Width', 'num', 30, 400, 5), F('h', 'Height', 'num', 40, 500, 5), F('cap', 'Capacity (L)', 'num', 1, 1e7, 10), F('lvl', 'Start level (0..1)', 'num', 0, 1, 0.05), F('liq', 'Liquid', 'color'),
+    F('heat', 'Heater (Heat output)', 'bool'), W(F('tsp', 'Built-in thermostat (°C)', 'num', 20, 95, 1), (el) => el.heat), F('hm', 'Real height (mm, 0 = auto)', 'num', 0, 1e5, 10)],
+  valve: [F('from', 'From', 'ref', 'tank'), F('to', 'To', 'ref', 'tank'), F('rate', 'Flow (L/s)', 'num', 0, 10000, 1), F('auto', 'Built-in logic', 'sel', ['fill', 'drain', 'line', 'on', 'off']), ANG],
+  pump: [F('from', 'From', 'ref', 'tank'), F('to', 'To', 'ref', 'tank'), F('rate', 'Flow (L/s)', 'num', 0, 10000, 1), F('auto', 'Built-in logic', 'sel', ['fill', 'drain', 'line', 'on', 'off']), ANG],
+  pipe: [F('len', 'Length', 'num', 5, 4000, 5), ANG, F('by', 'Flows when', 'ref', 'active'), F('liq', 'Liquid', 'color')],
+  text: [F('text', 'Text', 'text'), F('size', 'Size', 'num', 8, 96, 1)],
+  pic: [F('w', 'Width', 'num', 20, 3000, 5)],
+  rig: [F('label', 'Name on the machine', 'text'),
+    F('body', 'Under the tool', 'sel', ['tank', 'table', 'none'], { tank: 'Vessel / tank (mixer)', table: 'Work table (cut, drill)', none: 'Nothing (open frame)' }),
+    F('m_on', 'Motor with tool', 'bool'),
+    W(F('tool', 'Tool on the motor', 'sel', ['mixer', 'cutter', 'drill', 'fan', 'gripper', 'none'], { mixer: 'Mixer paddles', cutter: 'Cutting disc', drill: 'Drill', fan: 'Propeller / fan', gripper: 'Gripper', none: 'Bare shaft' }), (el) => el.m_on !== false),
+    W(F('m_rev', 'Motor can reverse (M_Rev)', 'bool'), (el) => el.m_on !== false),
+    F('x_on', 'Axis X (left / right)', 'bool'), W(F('xLen', 'X travel', 'num', 10, 600, 5), (el) => el.x_on), W(F('xTime', 'X travel time (s)', 'num', 0.1, 60, 0.1), (el) => el.x_on),
+    F('y_on', 'Axis Y (front / back)', 'bool'), W(F('yLen', 'Y travel', 'num', 10, 300, 5), (el) => el.y_on), W(F('yTime', 'Y travel time (s)', 'num', 0.1, 60, 0.1), (el) => el.y_on),
+    F('z_on', 'Axis Z (up / down)', 'bool'), W(F('zLen', 'Z travel', 'num', 10, 300, 5), (el) => el.z_on), W(F('zTime', 'Z travel time (s)', 'num', 0.1, 60, 0.1), (el) => el.z_on),
+    W(F('apos', 'Analog positions (X_Pos ...)', 'bool'), (el) => el.x_on || el.y_on || el.z_on), W(FMT, (el) => el.apos),
+    F('color', 'Color', 'color')],
+  machine: [F('label', 'Name on the machine', 'text'),
+    F('move', 'Motion', 'sel', ['down', 'across', 'turn', 'work'], { down: 'Tool goes down (press, stamp, fill)', across: 'Tool moves across the belt (push, clamp)', turn: 'Turning head (screw, mix, drill)', work: 'Work zone / tunnel (heat, dry, cure)' }),
+    W(F('drive', 'Cylinder', 'sel', ['single', 'double'], { single: 'Single-acting (spring return, 1 output)', double: 'Double-acting (Ext and Ret outputs)' }), LINM),
+    W(F('time', 'Stroke time (s)', 'num', 0.05, 20, 0.05), LINM), W(F('stroke', 'Stroke length', 'num', 4, 120, 1), LINM),
+    F('effect', 'Does to the product', 'sel', ['close', 'fill', 'label', 'reject', 'none'], { close: 'Close / press (cap, lid, wrap)', fill: 'Fill', label: 'Label / mark', reject: 'Push it off the belt (reject)', none: 'Nothing (only moves)' }),
+    W(F('ptime', 'Work time (s)', 'num', 0.1, 60, 0.1), (el) => !LINM(el) || el.effect === 'fill'),
+    W(F('stopper', 'Stopper holds the product', 'bool'), (el) => el.effect !== 'reject'),
+    W(F('side', 'Mounted on', 'sel', ['R', 'L']), (el) => el.move === 'across'),
+    W(F('apos', 'Analog position sensor (Pos)', 'bool'), LINM),
+    W(F('body', 'Body', 'sel', ['frame', 'portal', 'box'], { frame: 'C-frame', portal: 'Portal over the belt', box: 'Head on a column' }), (el) => el.move === 'down' || el.move === 'turn'),
+    W(F('tool', 'Tool', 'sel', ['ram', 'nozzle', 'pin', 'stamp', 'gripper'], { ram: 'Ram', nozzle: 'Nozzle', pin: 'Pin', stamp: 'Stamp', gripper: 'Gripper' }), LINM),
+    F('color', 'Color', 'color')],
+  button: [F('label', 'Label', 'text'), F('color', 'Color', 'sel', COLORS, COLL), F('act', 'Type', 'sel', ['push', 'latch'], { push: 'Momentary (springs back)', latch: 'Latching (push on, push off)' }),
+    F('nc', 'Contact NC (0 = pressed)', 'bool'), F('lamp', 'Lamp in the button', 'bool')],
+  selector: [F('labels', 'Positions, separated by |', 'text'), F('key', 'Key switch', 'bool')],
+  estop: [],
+  lamp: [F('label', 'Label', 'text'), F('color', 'Color', 'sel', COLORS, COLL), F('blink', 'Blink', 'bool')],
+  pot: [F('label', 'Label', 'text'), F('max', 'Full scale', 'num', 1, 1e6, 1), F('unit', 'Unit', 'text'), F('fmt', 'Analog value', 'sel', ['s7', 'tc', 'eng', 'real']), F('start', 'Start position (%)', 'num', 0, 100, 1)],
+  display: [F('label', 'Label', 'text'), F('src', 'Shows', 'sig', 'num'), W(F('vt', 'Value type', 'sel', ['Int', 'DInt', 'Real', 'Word', 'DWord'], { Int: 'INT (16 bit)', DInt: 'DINT (32 bit)', Real: 'REAL (decimals)', Word: 'WORD (0..65535)', DWord: 'DWORD (0..4294967295)' }), (el) => !el.src), F('style', 'Look', 'sel', ['digits', 'gauge', 'bar'], { digits: 'Digital display', gauge: 'Dial gauge', bar: 'Bar graph' }),
+    F('x0', 'Raw value from', 'num', -1e9, 1e9, 1), F('x1', 'Raw value to', 'num', -1e9, 1e9, 1), F('y0', 'Shows from', 'num', -1e9, 1e9, 0.1), F('y1', 'Shows to', 'num', -1e9, 1e9, 0.1),
+    F('dec', 'Decimals', 'num', 0, 4, 1), F('unit', 'Unit', 'text'), F('lo', 'Low alarm below', 'text'), F('hi', 'High alarm above', 'text')],
+  textdisp: [F('label', 'Label', 'text'), F('lines', 'Messages, one per line (line 1 = 0)', 'area')],
+  alarm: [F('text', 'Alarm text', 'text'), F('src', 'Alarm comes from', 'sig', 'Bool')],
+  tx: [F('meas', 'Measures', 'sel', ['temp', 'press', 'flow', 'level'], { temp: 'Temperature (tank)', press: 'Pressure (tank or pump)', flow: 'Flow (valve or pump)', level: 'Level (tank)' }),
+    F('target', 'At', 'ref', 'tx'), F('fmt', 'Analog value', 'sel', ['s7', 'tc', 'eng', 'real']), F('range', 'Range (0 = default)', 'num', 0, 1e6, 1)],
+};
+const LBL = { diffuse: 'Diffuse (light back from the product)', retro: 'Retro-reflective (with reflector)', through: 'Through-beam (sender + receiver)',
+  inductive: 'Inductive (metal only)', capacitive: 'Capacitive (any material)', ultrasonic: 'Ultrasonic', laser: 'Laser',
+  both: 'Digital + analog', digital: 'Digital (switch point)', analog: 'Analog (distance)',
+  s7: 'S7: 0..27648', tc: 'Beckhoff: 0..32767', eng: 'Engineering, INT (mm or g)', real: 'Engineering, REAL (decimals)',
+  none: 'No fault', zero: 'Wire break (0, analog 7FFF)', one: 'Stuck at 1 / full scale', freeze: 'Frozen value',
+  good: 'No defect', present: 'Product present', type: 'Right product type', filled: 'Filled', closed: 'Closed / capped', labeled: 'Labeled',
+  self: 'Own trigger (product in view)', ext: 'PLC (Trig signal)',
+  move: 'Pick and place', palletize: 'Palletize onto pallet', assemble: 'Assemble a part', R: 'Right', L: 'Left', auto: 'Always on', plc: 'PLC (Feed signal)', fill: 'Fill "to" tank 25–85 %', drain: 'Drain "from" tank 75–15 %', line: 'Run with the line', on: 'Always open/on', off: 'Always closed/off' };
+const mainQ = (el) => (el.type === 'machine' ? PB.stDef(el).cmd : el.type === 'lamp' || (el.type === 'alarm' && !el.src) ? 'On' : MAIN[el.type]);
+const MAIN = { rig: 'M_Run', robot: 'Start', conv: 'Run', curve: 'Run', fan: 'Run', valve: 'Open', pump: 'Run', src: 'Feed', filler: 'Fill', doser: 'Dose', palletizer: 'Load', capper: 'Down', wrapper: 'Wrap', labeler: 'Lab', pusher: 'Push' };
+const GROUPS = [['Conveyors', ['conv', 'curve']], ['Flow', ['src', 'sink']], ['Build your own', ['machine', 'rig']], ['Stations', ['filler', 'doser', 'capper', 'labeler', 'palletizer', 'wrapper', 'pusher']], ['Robots', ['robot']],
+  ['Sensors', ['pe', 'prox', 'dist', 'vision', 'scale']], ['Transmitters', ['tx:temp', 'tx:press', 'tx:flow', 'tx:level']],
+  ['Operator', ['button', 'selector', 'estop', 'pot', 'lamp', 'panel', 'light']], ['Displays', ['display', 'textdisp', 'alarm']],
+  ['Process', ['tank', 'valve', 'pump', 'pipe', 'fan']], ['Other', ['text', 'pic']]];
+/* palette entries like tx:press add a transmitter that measures pressure */
+const ptype = (t) => { const [type, meas] = String(t).split(':'); return { type, extra: meas ? { meas } : {} }; };
+
+const byId = (id) => scene.els.find((e) => e.id === id);
+const esc = ART.esc;
+const snap = (v, g) => Math.round(v / (g || 10)) * (g || 10);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/* ---------- scene load and validation ---------- */
+function normalize(sc) {
+  if (!sc || !Array.isArray(sc.els)) throw new Error('Not a Plant Builder scene');
+  const strMap = (m, ok) => { const r = {}; if (m && typeof m === 'object') for (const k of Object.keys(m)) if (typeof m[k] === 'string' && ok.test(m[k])) r[k] = m[k]; return r; };
+  const out = { name: String(sc.name || 'Plant'), w: +sc.w || 1400, h: +sc.h || 760, els: [], cwc: sc.cwc,
+    io: strMap(sc.io, /^%[IQM]([WD]\d+|\d+\.[0-7])$/), names: strMap(sc.names, /^[A-Za-z_][A-Za-z0-9_]{0,63}$/) };
+  const seen = new Set();
+  for (const e of sc.els) {
+    if (!e || !PB.CAT[e.type]) continue;
+    let id = /^[A-Za-z][A-Za-z0-9]{0,15}$/.test(e.id) && !seen.has(String(e.id).toUpperCase()) ? e.id : PB.newId(out, e.type);
+    seen.add(id.toUpperCase());
+    out.els.push(Object.assign(clone(PB.CAT[e.type].def), e, { id, x: +e.x || 0, y: +e.y || 0 }));
+  }
+  return out;
+}
+function loadScene(sc, prerun) {
+  scene = normalize(sc); sel = null;
+  if (!sim) sim = new PB.Sim(scene); else sim.load(scene);
+  sim.mode = $('selLogic').value;
+  if (prerun && sim.mode === 'local') for (let i = 0; i < prerun * 30; i++) sim.step(1 / 30);
+  rebuild(); fit();
+}
+function persist() { try { localStorage.setItem(KEY, JSON.stringify(scene)); } catch (e) { if (e && /quota/i.test(e.name + e.message)) alertNote('This plant is too big for the automatic backup (pictures). Use Save to keep it in a file.'); } }
+let saveT = 0;
+function changed() { clearTimeout(saveT); saveT = setTimeout(persist, 400); }
+function pushUndo() { undo.push(JSON.stringify(scene)); if (undo.length > 80) undo.shift(); }
+function doUndo() {
+  if (!undo.length) return;
+  scene = JSON.parse(undo.pop()); sim.scene = scene; sel = sel && byId(sel) ? sel : null; rebuild(); changed();
+}
+
+/* ---------- drawing ---------- */
+function grow() {
+  /* the plant area grows when elements are placed past its edge */
+  let w = scene.w, h = scene.h;
+  for (const el of scene.els) {
+    const b = R.bbox(el.id); if (!b) continue;
+    w = Math.max(w, Math.ceil((b.x + b.w + 40) / 100) * 100); h = Math.max(h, Math.ceil((b.y + b.h + 40) / 100) * 100);
+  }
+  if (w !== scene.w || h !== scene.h) { scene.w = Math.min(w, 6000); scene.h = Math.min(h, 4000); R.build(scene, sim); }
+}
+function rebuild() {
+  if (window.PBHMI) window.PBHMI.settleIo(scene);
+  sim.scene = scene; sim.build();
+  R.build(scene, sim); grow(); R.setGrid(mode === 'edit'); R.update(sim);
+  svg.setAttribute('class', mode === 'edit' ? 'edit' : sim.mode === 'manual' ? 'run manual' : 'run');
+  setZoom(zoom); drawUI(); renderProps(); renderIO();
+}
+function drawUI() {
+  const ui = svg.querySelector('.L-ui'); if (!ui) return;
+  let h = '';
+  if (showTags) for (const el of scene.els) {
+    if (el.type === 'text') continue;
+    const b = R.bbox(el.id); if (!b) continue;
+    h += `<text x="${ART.f(b.x)}" y="${ART.f(b.y - 4)}" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#1565c0" paint-order="stroke" stroke="#fff" stroke-width="3" pointer-events="none">${esc(el.id)}</text>`;
+  }
+  const el = sel && byId(sel);
+  if (el) {
+    const b = R.bbox(el.id);
+    if (b) h += `<rect x="${ART.f(b.x - 5)}" y="${ART.f(b.y - 5)}" width="${ART.f(b.w + 10)}" height="${ART.f(b.h + 10)}" rx="6" fill="none" stroke="#1565c0" stroke-width="1.5" stroke-dasharray="5 4" pointer-events="none"/>`;
+    if (el.type === 'robot') h += `<circle cx="${ART.f(el.x)}" cy="${ART.f(el.y)}" r="${ART.f(el.reach || 160)}" fill="none" stroke="#1565c0" stroke-width="1.2" stroke-dasharray="4 7" opacity=".6" pointer-events="none"/>`;
+    if (mode === 'edit' && (el.type === 'conv' || el.type === 'pipe')) {
+      const a = el.a * PB.D2R, x = el.x + Math.cos(a) * el.len, y = el.y + Math.sin(a) * el.len;
+      h += `<circle data-h="end" cx="${ART.f(x)}" cy="${ART.f(y)}" r="8" fill="#fff" stroke="#1565c0" stroke-width="3" style="cursor:crosshair"><title>Drag to change length and angle</title></circle>`;
+    }
+  }
+  ui.innerHTML = h;
+}
+function setZoom(z) {
+  zoom = PB.clamp(z, 0.25, 3);
+  svg.setAttribute('width', Math.round(scene.w * zoom)); svg.setAttribute('height', Math.round(scene.h * zoom));
+}
+function fit() { const w = $('wrap'); setZoom(Math.min((w.clientWidth - 4) / scene.w, (w.clientHeight - 4) / scene.h) || 1); }
+function toWorld(ev) {
+  const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
+  const m = svg.getScreenCTM(); return m ? p.matrixTransform(m.inverse()) : { x: 0, y: 0 };
+}
+function viewCenter() {
+  const w = $('wrap'); return { x: (w.scrollLeft + w.clientWidth / 2) / zoom, y: (w.scrollTop + w.clientHeight / 2) / zoom };
+}
+
+/* ---------- palette ---------- */
+function thumb(t) {
+  const { type, extra: sub } = ptype(t);
+  const extra = Object.assign({ conv: { len: 70 }, curve: { r: 34, bw: 26 }, pipe: { len: 60 }, tank: { w: 44, h: 64, lvl: 0.6 }, text: { text: 'Aa', size: 30 }, robot: { reach: 70 } }[type] || {}, sub);
+  const el = Object.assign(clone(PB.CAT[type].def), { id: 'T' + type + '1', type, x: 0, y: 0 }, extra);
+  const st = { conv: { run: true }, curve: { run: true }, light: { G: true }, pump: { fb: true }, valve: { pos: 1 }, pipe: { on: true }, tank: { l: 0.6 }, filler: { cmd: true },
+    pe: { on: true }, prox: { on: true }, dist: { on: true }, vision: { ok: true }, scale: { on: true }, machine: { cmd: true, pos: 0.6 }, rig: { run: true, fb: true, pz: 0.6, ang: 30, mZ: true }, lamp: { on: true },
+    display: { v: 128 }, textdisp: { msg: 'Running' }, alarm: { act: true }, pot: { pv: 0.5 }, selector: { sel: 1 },
+    tx: { v: { temp: 62, press: 35, flow: 48, level: 60 }[el.meas] || 0, unit: { temp: '°C', press: 'mbar', flow: 'm³/h', level: '%' }[el.meas] } }[type];
+  return ART.element(el, null, st ? ART.dyn(el, st, null) : null);
+}
+function buildPalette() {
+  const meas = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  meas.setAttribute('style', 'position:absolute;left:-9999px;top:0;width:200px;height:200px'); document.body.appendChild(meas);
+  let h = '';
+  for (const [g, types] of GROUPS) {
+    h += `<h4>${g}</h4>`;
+    for (const t of types) {
+      meas.innerHTML = `<g>${thumb(t)}</g>`;
+      const b = meas.firstChild.getBBox(), pad = 4, s = Math.max(b.width, b.height) + pad * 2;
+      const vb = `${ART.f(b.x + b.width / 2 - s / 2)} ${ART.f(b.y + b.height / 2 - s / 2)} ${ART.f(s)} ${ART.f(s)}`;
+      const pt = ptype(t), nm = pt.type === 'tx' ? PB.TX[pt.extra.meas].name + ' transmitter' : PB.CAT[pt.type].name;
+      h += `<button class="pi" draggable="true" data-type="${t}" title="Click to add. If a conveyor is selected, it is added to that conveyor."><svg viewBox="${vb}">${meas.firstChild.innerHTML}</svg><span>${nm}</span></button>`;
+    }
+  }
+  meas.remove();
+  $('palette').innerHTML = h;
+  for (const b of $('palette').querySelectorAll('.pi')) {
+    b.onclick = () => { if (mode !== 'edit') setMode('edit'); if (b.dataset.type === 'pic') openPic(null); else addEl(b.dataset.type); };
+    b.ondragstart = (ev) => { ev.dataTransfer.setData('text/plain', b.dataset.type); };
+  }
+}
+svg.addEventListener('dragover', (ev) => ev.preventDefault());
+svg.addEventListener('drop', (ev) => {
+  ev.preventDefault(); const t = ev.dataTransfer.getData('text/plain');
+  if (PB.CAT[ptype(t).type]) { if (mode !== 'edit') setMode('edit'); addEl(t, toWorld(ev)); }
+});
+function laneSnap(type, p) {
+  const k = PB.CAT[type].kind; let best = null, bd = 40;
+  for (const L of sim.lanes) {
+    let q;
+    if (k === 'start') q = Object.assign({ d: PB.dist(p, L.p.start) }, L.p.start);
+    else if (k === 'end') q = Object.assign({ d: PB.dist(p, L.p.end) }, L.p.end);
+    else q = L.p.proj(p);
+    if (q.d < bd) { bd = q.d; best = q; }
+  }
+  return best;
+}
+/* the nearest conveyor to a point (or the given one), and a place on it with nothing else within 30 units */
+function freeSpot(c, only) {
+  let best = null;
+  for (const L of only ? [only] : sim.lanes) {
+    const used = []; for (const k in sim.att) if (sim.att[k].lane === L) used.push(sim.att[k].s);
+    if (L.sink) used.push(L.p.len);
+    for (let s = 30; s <= L.p.len - 30; s += 10) {
+      const room = used.reduce((m, u) => Math.min(m, Math.abs(u - s)), 1e9);
+      if (room < 45) continue;
+      const p = L.p.at(s), d = Math.hypot(p.x - c.x, p.y - c.y) - 2 * Math.min(room, 120);
+      if (!best || d < best.d) best = { d, x: p.x, y: p.y };
+    }
+  }
+  return best;
+}
+/* a robot added from the palette: beside the end of a conveyor (it picks there), with another conveyor in reach to place on.
+   Open conveyor ends (products stop there) come first, then the spot nearest to the view centre. */
+function robotSpot(c, extra, only) {
+  const base = JSON.parse(JSON.stringify(scene)), rb = PB.make(base, 'robot', 0, 0, Object.assign({}, extra));
+  const others = base.els.filter((o) => PB.CAT[o.type] && PB.CAT[o.type].kind !== 'lane');
+  let best = null;
+  for (const L of only ? [only] : sim.lanes) {
+    const E = L.p.at(L.p.len), h = (E.h * Math.PI) / 180;
+    for (const side of [1, -1]) for (const off of [70, 100]) for (const back of [0, 40]) {
+      const x = snap(E.x - Math.cos(h) * back + Math.cos(h + (side * Math.PI) / 2) * off), y = snap(E.y - Math.sin(h) * back + Math.sin(h + (side * Math.PI) / 2) * off);
+      if (x < 40 || y < 40 || x > (scene.w || 1400) - 40 || y > (scene.h || 760) - 40) continue;
+      if (others.some((o) => Math.hypot(o.x - x, o.y - y) < 55)) continue;
+      if (sim.lanes.some((M) => M.p.proj({ x, y }).d < 40)) continue;
+      rb.x = x; rb.y = y;
+      let ok = false;
+      try { const t = new PB.Sim(Object.assign({}, base, { els: base.els.concat([rb]) }), 1), a = t.att[rb.id]; ok = !!(a && a.lane && (rb.mode === 'assemble' || (a.from && a.from.id === L.id)) && PB.robotPose(rb, a, 0, false).reachOk); } catch (e) { ok = false; }
+      if (!ok) continue;
+      const score = Math.hypot(x - c.x, y - c.y) - (L.next || L.sink ? 0 : 2000);
+      if (!best || score < best.score) best = { score, x, y };
+    }
+  }
+  return best;
+}
+function addEl(t, at) {
+  pushUndo();
+  const { type, extra } = ptype(t);
+  const k = PB.CAT[type].kind, L = sel && sim.laneById[sel];
+  let x, y;
+  if (!at && L && k === 'lane') { x = L.p.end.x; y = L.p.end.y; extra.a = Math.round(((L.p.a1 % 360) + 360) % 360); }
+  else if (!at && L && k !== 'free') {
+    const s = k === 'start' ? 0 : k === 'end' ? L.p.len : L.p.len / 2; const p = L.p.at(s); x = p.x; y = p.y;
+    if (k === 'on') { const f = freeSpot(p, L); if (f) { x = f.x; y = f.y; } }
+  }
+  else {
+    const c = at || viewCenter(); x = snap(c.x); y = snap(c.y);
+    if (!at && type === 'robot') { const r = robotSpot(c, extra, L) || (L ? robotSpot(c, extra) : null); if (r) { x = r.x; y = r.y; } }
+    if (k !== 'free' && k !== 'lane') {
+      const s = laneSnap(type, { x: c.x, y: c.y });
+      if (s) { x = s.x; y = s.y; }
+      else if (!at && k === 'on') { const f = freeSpot(c); if (f) { x = f.x; y = f.y; } }
+    }
+  }
+  const el = PB.make(scene, type, x, y, extra);
+  if (el.x !== x) el.x = Math.round(x * 10) / 10;
+  if (el.y !== y) el.y = Math.round(y * 10) / 10;
+  scene.els.push(el); sel = el.id; rebuild(); changed();
+}
+
+/* ---------- pointer ---------- */
+svg.addEventListener('pointerdown', (ev) => {
+  const p = toWorld(ev), h = ev.target.closest('[data-h]'), btn = ev.target.closest('[data-btn]'), g = ev.target.closest('[data-id]');
+  if (mode === 'run' && btn && g) { const id = g.getAttribute('data-id'); sim.press(id, btn.dataset.btn, true); pressed = { id, b: btn.dataset.btn }; try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* ok */ } ev.preventDefault(); return; }
+  if (mode === 'edit' && h && sel) { drag = { kind: 'end', id: sel, undo: false, keep: attached(sel) }; svg.setPointerCapture(ev.pointerId); return; }
+  if (g) {
+    const id = g.getAttribute('data-id'), el = byId(id);
+    sel = id;
+    if (mode === 'edit') {
+      const att = [];
+      if (sim.laneById[id]) for (const k in sim.att) if (sim.att[k].lane && sim.att[k].lane.id === id) { const e = byId(k); if (e) att.push({ e, x: e.x, y: e.y }); }
+      drag = { kind: 'move', id, sx: p.x, sy: p.y, ox: el.x, oy: el.y, att, undo: false };
+      svg.setPointerCapture(ev.pointerId);
+    } else if (sim.mode === 'manual' && mainQ(el)) {
+      const tag = el.id + '_' + mainQ(el);
+      if (tag in sim.Q) sim.setQ(tag, !sim.Q[tag]);
+      if (el.type === 'machine' && el.drive === 'double' && (el.id + '_Ret') in sim.Q) sim.setQ(el.id + '_Ret', !sim.Q[tag]);
+    }
+    drawUI(); renderProps(); return;
+  }
+  sel = null; drawUI(); renderProps();
+});
+svg.addEventListener('pointermove', (ev) => {
+  if (!drag) return;
+  const p = toWorld(ev), el = byId(drag.id); if (!el) return;
+  if (!drag.undo) { pushUndo(); drag.undo = true; }
+  if (drag.kind === 'end') {
+    const dx = p.x - el.x, dy = p.y - el.y;
+    let a = Math.atan2(dy, dx) / PB.D2R; if (!ev.altKey) a = Math.round(a / 15) * 15;
+    el.a = Math.round(a * 10) / 10; el.len = Math.max(el.type === 'pipe' ? 5 : 20, ev.altKey ? Math.round(Math.hypot(dx, dy)) : snap(Math.hypot(dx, dy)));
+    if (drag.keep) reattach(el, drag.keep);
+  } else {
+    let nx = drag.ox + p.x - drag.sx, ny = drag.oy + p.y - drag.sy;
+    if (!ev.altKey) { nx = snap(nx); ny = snap(ny); }
+    const k = PB.CAT[el.type].kind;
+    if (k === 'on' || k === 'start' || k === 'end') {
+      const s = laneSnap(el.type, { x: drag.ox + p.x - drag.sx, y: drag.oy + p.y - drag.sy });
+      if (s) { nx = Math.round(s.x * 10) / 10; ny = Math.round(s.y * 10) / 10; }
+    } else if (k === 'lane') {
+      for (const L of sim.lanes) { if (L.id === el.id) continue; if (Math.hypot(L.p.end.x - nx, L.p.end.y - ny) < 16) { nx = Math.round(L.p.end.x * 10) / 10; ny = Math.round(L.p.end.y * 10) / 10; } }
+      for (const o of drag.att) { o.e.x = Math.round((o.x + nx - drag.ox) * 10) / 10; o.e.y = Math.round((o.y + ny - drag.oy) * 10) / 10; }
+    }
+    el.x = nx; el.y = ny;
+  }
+  sim.build(); R.build(scene, sim); R.setGrid(true); R.update(sim); drawUI();
+});
+const endDrag = () => {
+  if (pressed) { if (pressed.b !== 'EStop') sim.press(pressed.id, pressed.b, false); pressed = null; }
+  if (drag) { const moved = drag.undo; drag = null; if (moved) { rebuild(); changed(); } }
+};
+svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
+window.addEventListener('pointerup', endDrag); window.addEventListener('blur', endDrag);
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.target.closest('input, select, textarea, dialog')) return;
+  if (ev.key === ' ' && !ev.target.closest('button') && mode !== 'edit') { ev.preventDefault(); setMode(playing ? 'pause' : 'run'); return; }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); doUndo(); return; }
+  if (ev.key === 'Escape') { sel = null; drawUI(); renderProps(); return; }
+  const el = sel && byId(sel); if (!el || mode !== 'edit') return;
+  if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); delSel(); }
+  else if (ev.key.toLowerCase() === 'r') rotate(ev.shiftKey ? -90 : 90);
+  else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'd') { ev.preventDefault(); dup(); }
+  else if (ev.key.startsWith('Arrow')) {
+    ev.preventDefault(); pushUndo(); const d = ev.shiftKey ? 1 : 10;
+    if (ev.key === 'ArrowLeft') el.x -= d; if (ev.key === 'ArrowRight') el.x += d; if (ev.key === 'ArrowUp') el.y -= d; if (ev.key === 'ArrowDown') el.y += d;
+    rebuild(); changed();
+  }
+});
+/* elements sitting on a conveyor keep their place along it when the conveyor turns or changes length */
+function attached(id) {
+  if (!sim.laneById[id]) return null;
+  const out = [];
+  for (const k in sim.att) if (sim.att[k].lane && sim.att[k].lane.id === id) { const e = byId(k); if (e) out.push({ e, s: sim.att[k].s, end: PB.CAT[e.type].kind === 'end' }); }
+  return out;
+}
+function reattach(el, keep) {
+  const p = PB.lanePath(el);
+  for (const o of keep) { const q = o.end ? p.end : p.at(Math.min(o.s, p.len)); o.e.x = Math.round(q.x * 10) / 10; o.e.y = Math.round(q.y * 10) / 10; }
+}
+function rotate(d) {
+  const el = byId(sel); if (!el || !(PB.CAT[el.type].kind === 'lane' || PB.CAT[el.type].rot)) return;
+  pushUndo(); const keep = attached(el.id);
+  el.a = Math.round((((el.a || 0) + d) % 360 + 360) % 360 * 10) / 10;
+  if (keep) reattach(el, keep);
+  rebuild(); changed();
+}
+function delSel() {
+  const el = byId(sel); if (!el) return;
+  pushUndo(); scene.els = scene.els.filter((e) => e !== el); sel = null; rebuild(); changed();
+}
+function dup() {
+  const el = byId(sel); if (!el) return;
+  pushUndo(); const c = Object.assign(clone(el), { id: PB.newId(scene, el.type), x: el.x + 30, y: el.y + 30 });
+  scene.els.push(c); sel = c.id; rebuild(); changed();
+}
+function renameRefs(a, b) {
+  if (a === b) return;
+  const move = (m) => { if (!m) return; const ks = Object.keys(m).filter((k) => k.indexOf(a + '_') === 0), v = ks.map((k) => m[k]); for (const k of ks) delete m[k]; ks.forEach((k, i) => { m[b + k.slice(a.length)] = v[i]; }); };
+  move(scene.io); move(scene.names); move(sim.force);
+  for (const e of scene.els) {
+    for (const k of ['tank', 'from', 'to', 'by', 'target']) if (e[k] === a) e[k] = b;
+    if (typeof e.src === 'string' && e.src.indexOf(a + '_') === 0) e.src = b + e.src.slice(a.length);
+  }
+}
+
+/* ---------- side panel ---------- */
+const val = (s) => { const v = s.d === 'Q' ? sim.Q[s.tag] : sim.I[s.tag]; return s.t === 'Bool' ? (v ? '1' : '0') : String(v); };
+function sigRows(list, adr) {
+  return list.map((s) => `<tr title="${esc(s.desc)}"><td class="tag"><input class="pname" data-tag="${esc(s.tag)}" value="${esc(s.plc)}" title="Name in the PLC (${esc(s.tag)}). Change it to match your program; empty = ${esc(s.tag)}"></td>` +
+    `<td class="ty"><span class="dir ${s.d}" title="${s.d === 'I' ? 'PLC input (sensor)' : 'PLC output (actuator)'}">${s.d}</span><span class="t">${s.t}</span></td>` +
+    `<td><span class="val" data-tag="${esc(s.tag)}" data-d="${s.d}"></span></td>` +
+    (adr ? `<td><input class="adr" data-tag="${esc(s.tag)}" value="${esc(adr[s.tag] || '')}" title="PLC address"></td>` : '') +
+    `<td class="small mut mean">${esc(s.desc)}</td></tr>`).join('');
+}
+function field(f, el) {
+  const v = el[f.k];
+  let inp;
+  if (f.type === 'num') inp = `<input type="number" data-k="${f.k}" min="${f.a}" max="${f.b}" step="${f.c}" value="${v == null ? '' : v}">`;
+  else if (f.type === 'bool') inp = `<input type="checkbox" data-k="${f.k}" ${v !== false && v ? 'checked' : ''}>`;
+  else if (f.type === 'sel') inp = `<select data-k="${f.k}">${f.a.map((o) => `<option value="${o}" ${String(o) === String(v) ? 'selected' : ''}>${esc((f.b && f.b[o]) || LBL[o] || (PB.PRODUCTS[o] ? PB.PRODUCTS[o].name : o))}</option>`).join('')}</select>`;
+  else if (f.type === 'ref') {
+    const opts = scene.els.filter((e) => e !== el && (f.a === 'tank' ? e.type === 'tank' : f.a === 'lane' ? PB.CAT[e.type].kind === 'lane'
+      : f.a === 'tx' ? (PB.TX[el.meas] || PB.TX.temp).on.indexOf(e.type) >= 0 : (e.type === 'valve' || e.type === 'pump' || PB.stDef(e) || PB.CAT[e.type].kind === 'lane')));
+    inp = `<select data-k="${f.k}"><option value="">${f.a === 'tank' ? 'outside / none' : f.a === 'lane' || f.a === 'tx' ? 'nearest' : 'never'}</option>${opts.map((o) => `<option ${o.id === v ? 'selected' : ''}>${esc(o.id)}</option>`).join('')}</select>`;
+  }
+  else if (f.type === 'sig') {
+    const own = el.type === 'alarm' ? 'Its own PLC output (On)' : 'Its own PLC value (Val)';
+    const opts = sim.sig.filter((x) => (f.a === 'num' ? x.t !== 'Bool' : x.t === f.a) && x.el !== el);
+    inp = `<select data-k="${f.k}"><option value="">${own}</option>${opts.map((x) => `<option value="${esc(x.tag)}" ${x.tag === v ? 'selected' : ''}>${esc(x.plc)} (${x.d})</option>`).join('')}</select>`;
+  }
+  else if (f.type === 'area') return `<label class="row" style="align-items:start"><span>${esc(f.label)}</span><textarea data-k="${f.k}" rows="4" style="width:100%;font:inherit">${esc(v || '')}</textarea></label>`;
+  else if (f.type === 'color') inp = `<input type="color" data-k="${f.k}" value="${esc(v || '#4fc3f7')}">`;
+  else inp = `<input type="text" data-k="${f.k}" value="${esc(v || '')}">`;
+  return `<label class="row"><span>${esc(f.label)}</span>${inp}</label>`;
+}
+function renderProps() {
+  const P = $('p-props'), el = sel && byId(sel);
+  if (!el) {
+    const lanes = sim.lanes.length, st = sim.stations.length;
+    P.innerHTML = `<h3>${esc(scene.name)}</h3><div class="small mut">${scene.els.length} elements, ${lanes} conveyors, ${st} stations, ${sim.sig.length} signals</div>` +
+      `<label class="row"><span>Name</span><input type="text" id="scName" value="${esc(scene.name)}"></label>` +
+      `<label class="row"><span>Width</span><input type="number" id="scW" min="400" max="6000" step="20" value="${scene.w}"></label>` +
+      `<label class="row"><span>Height</span><input type="number" id="scH" min="300" max="4000" step="20" value="${scene.h}"></label>` +
+      `<div class="note blue">Click an element to see its properties and PLC signals. In <b>Edit</b>, drag to move, drag the round handle of a conveyor to set length and angle (15° steps, hold Alt for free), <b>R</b> rotates, <b>Delete</b> removes, <b>Ctrl+Z</b> undoes. Select a conveyor, then click a palette item to add it to that conveyor.</div>`;
+    $('scName').onchange = (e) => { pushUndo(); scene.name = e.target.value.trim() || 'Plant'; changed(); renderProps(); };
+    $('scW').onchange = (e) => { pushUndo(); scene.w = PB.clamp(+e.target.value || 1400, 400, 6000); rebuild(); changed(); };
+    $('scH').onchange = (e) => { pushUndo(); scene.h = PB.clamp(+e.target.value || 760, 300, 4000); rebuild(); changed(); };
+    return;
+  }
+  const cat = PB.CAT[el.type], a = sim.att[el.id], k = cat.kind;
+  let info = '';
+  if (k === 'on' || k === 'start' || k === 'end') info = a ? (a.tank ? `On top of ${esc(a.tank.id)}: measures the level` : `On ${esc(a.lane.id)} at ${Math.round(a.s)} px`)
+    : `<span style="color:#c62828">Not on a conveyor${el.type === 'dist' ? ' or a tank' : ''}. Drag it onto one.</span>`;
+  if (k === 'lane') { const L = sim.laneById[el.id]; info = `Length ${Math.round(L.p.len)} px. ` + (L.next ? `Feeds ${esc(L.next.lane.id)}.` : L.sink ? `Ends in ${esc(L.sink.id)}.` : 'Open end: products stop there.'); }
+  if (el.type === 'robot') {
+    if (!a) info = '<span style="color:#c62828">No conveyor within reach. Move it next to the conveyors.</span>';
+    else {
+      const ok = PB.robotPose(el, a, 0, false).reachOk;
+      info = (el.mode === 'assemble' ? 'Parts from its magazine' : `Picks at the end of ${esc(a.from ? a.from.id : '?')}`) + `, places on ${esc(a.lane.id)} at ${Math.round(a.s)} px.` +
+        (ok ? '' : ' <span style="color:#c62828">A point is out of reach.</span>');
+    }
+  }
+  let h = `<h3>${esc(cat.name)} <span class="mut" style="font-weight:400">${esc(el.id)}</span></h3><div class="small mut">${info}</div>`;
+  h += `<label class="row"><span>Tag prefix</span><input type="text" id="fId" value="${esc(el.id)}" maxlength="16"></label>`;
+  h += `<div class="row"><span>X / Y</span><span><input type="number" data-k="x" step="1" value="${el.x}"> <input type="number" data-k="y" step="1" value="${el.y}"></span></div>`;
+  for (const f of PROPS[el.type] || []) if (!f.when || f.when(el)) h += field(f, el);
+  h += '<div class="btns">';
+  if (k === 'lane' || cat.rot) h += '<button data-act="rl" title="Rotate −90° (Shift+R)">⟲ 90°</button><button data-act="rr" title="Rotate +90° (R)">⟳ 90°</button><button data-act="r-15">−15°</button><button data-act="r15">+15°</button>';
+  if (el.type === 'curve') h += '<button data-act="flip">Flip turn</button>';
+  if (el.type === 'pic') h += '<button data-act="pic" class="pri">Edit picture…</button>';
+  if (el.type === 'button') h += '<span class="small mut" style="width:100%">Quick setup:</span><button data-act="bp:START">Start (green, NO)</button><button data-act="bp:STOP">Stop (red, NC)</button><button data-act="bp:RESET">Reset (blue, NO)</button><button data-act="bp:ACK">Acknowledge (white, NO)</button><button data-act="bp:MODE">Latching (yellow, NO)</button>';
+  if (k === 'lane') h += '<button data-act="addc">+ Conveyor</button><button data-act="addr">+ Curve right</button><button data-act="addl">+ Curve left</button>';
+  h += '<button data-act="dup">Duplicate</button><button data-act="del" style="color:#c62828">Delete</button></div>';
+  const list = sim.sig.filter((s) => s.el === el);
+  if (list.length) h += `<div class="small mut" style="margin-top:10px">PLC signals${sim.mode === 'manual' ? ' (click a Q value to switch it)' : ''}</div><table>${sigRows(list).replace(/<td class="small mut">.*?<\/td>/g, '')}</table>`;
+  P.innerHTML = h;
+  $('fId').onchange = (e) => {
+    const v = e.target.value.trim();
+    if (v === el.id) return;
+    if (!/^[A-Za-z][A-Za-z0-9]{0,15}$/.test(v) || scene.els.some((o) => o !== el && o.id.toUpperCase() === v.toUpperCase())) { e.target.value = el.id; alertNote('Tag prefix must start with a letter, use letters and digits only, and be unique.'); return; }
+    pushUndo(); renameRefs(el.id, v); el.id = v; sel = v; rebuild(); changed();
+  };
+  for (const inp of P.querySelectorAll('[data-k]')) inp.onchange = () => {
+    const kk = inp.dataset.k; pushUndo();
+    const keep = kk !== 'x' && kk !== 'y' ? attached(el.id) : null;
+    if (inp.type === 'checkbox') el[kk] = inp.checked;
+    else if (inp.type === 'number') {
+      const n = parseFloat(inp.value), lo = inp.min === '' ? -Infinity : +inp.min, hi = inp.max === '' ? Infinity : +inp.max;
+      if (isFinite(n)) { el[kk] = Math.min(hi, Math.max(lo, n)); if (el[kk] !== n) inp.value = el[kk]; }
+    }
+    else if (kk === 'deg') el[kk] = +inp.value;
+    else el[kk] = inp.value;
+    if (keep) reattach(el, keep);
+    rebuild(); changed();
+  };
+  for (const b of P.querySelectorAll('[data-act]')) b.onclick = () => {
+    const act = b.dataset.act;
+    if (act === 'rl') rotate(-90); else if (act === 'rr') rotate(90); else if (act === 'r-15') rotate(-15); else if (act === 'r15') rotate(15);
+    else if (act === 'flip') { pushUndo(); const keep = attached(el.id); el.turn = el.turn === 'L' ? 'R' : 'L'; if (keep) reattach(el, keep); rebuild(); changed(); }
+    else if (act === 'addc') addEl('conv');
+    else if (act === 'addr' || act === 'addl') { addEl('curve'); const c = byId(sel); c.turn = act === 'addr' ? 'R' : 'L'; rebuild(); changed(); }
+    else if (act === 'dup') dup(); else if (act === 'del') delSel();
+    else if (act === 'pic') openPic(el);
+    else if (act.startsWith('bp:')) {
+      /* the usual push buttons in one click: label, color, contact, function */
+      const P = { START: ['START', 'green', false, 'push', false], STOP: ['STOP', 'red', true, 'push', false], RESET: ['RESET', 'blue', false, 'push', false], ACK: ['ACK', 'white', false, 'push', false], MODE: ['MODE', 'yellow', false, 'latch', true] }[act.slice(3)];
+      if (P) { pushUndo(); Object.assign(el, { label: P[0], color: P[1], nc: P[2], act: P[3], lamp: P[4] }); rebuild(); changed(); renderProps(); }
+    }
+  };
+  liveVals();
+}
+function alertNote(s) { const st = $('st'); st.innerHTML = `<b style="color:#c62828">${esc(s)}</b>`; setTimeout(status, 4000); }
+
+let ws = null, plcOk = false, plcErr = '', plcAt = 0;
+function renderIO() {
+  const P = $('p-io');
+  let h = '';
+  if (window.pbNative) h += nativePanel();
+  else if (sim.mode === 'plc') {
+    if (!LOCAL) h += `<div class="note">PLC mode needs the Windows app or the local bridge. With Plant Builder for Windows you connect straight to PLCSIM Advanced, OPC UA (S7-1500, CODESYS, TwinCAT) or TwinCAT ADS. With the bridge: start <b>start_bridge.bat</b> and open <b>http://localhost:8765</b>.</div>`;
+    else h += `<div class="btns"><button id="plcConn" ${ws ? 'disabled' : ''}>Connect to bridge</button><span class="small" id="plcSt"></span></div>`;
+  }
+  const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : null;
+  h += `<div class="btns"><button id="ioCopy">Copy signal list</button><button id="ioDl">CSV</button><button id="ioTia" title="Paste into a TIA PLC tag table (click the first Name cell, Ctrl+V)">Copy for TIA tags</button><button id="ioX">TIA .xlsx</button><button id="ioCds">CODESYS GVL</button><button id="ioTc">TwinCAT GVL</button><button id="ioAuto" title="Give every signal a new address, in list order. Your PLC program uses the old ones.">Renumber addresses</button></div>`;
+  h += `<div class="small mut">${sim.sig.length} signals. Addresses are for the PLC tag table; change any of them here. Click an I value to force it (Bool flips, Int: type a number, empty releases).</div>`;
+  h += `<div class="note" id="fNote" style="display:none"><b><span id="fCnt">0</span> forced input(s).</b> The plant and the PLC see the forced value. <button id="fRel">Release all</button></div>`;
+  h += `<table><thead><tr><th>PLC name</th><th>I/Q</th><th>Value</th><th>Address</th><th>Meaning</th></tr></thead><tbody>${sigRows(sim.sig, adr)}</tbody></table>`;
+  P.innerHTML = h;
+  const c = $('plcConn'); if (c) c.onclick = connectBridge;
+  if (window.pbNative) wireNative();
+  $('ioCopy').onclick = () => copyText(sigCsv());
+  $('ioDl').onclick = () => saveFile(fileBase() + '_signals.csv', sigCsv());
+  $('ioTia').onclick = () => copyText(window.PBHMI.tiaPaste(scene));
+  $('ioX').onclick = async () => saveFile(fileBase() + '_TIA_PLC_tags.xlsx', await window.PBHMI.xlsx('PLC Tags', window.PBHMI.tagTable(scene)));
+  $('ioCds').onclick = () => saveFile(fileBase() + '_CODESYS_GVL_PlantIO.txt', window.PBHMI.gvl(scene, 'codesys'));
+  $('ioTc').onclick = () => saveFile(fileBase() + '_TwinCAT_GVL_PlantIO.txt', window.PBHMI.gvl(scene, 'twincat'));
+  const au = $('ioAuto'); if (au) au.onclick = () => { pushUndo(); scene.io = {}; rebuild(); changed(); renderIO(); alertNote('New addresses in list order. Ctrl+Z brings the old ones back.'); };
+  $('fRel').onclick = () => { sim.force = {}; liveVals(); };
+  for (const inp of P.querySelectorAll('input.pname')) inp.onchange = () => {
+    const tag = inp.dataset.tag, v = inp.value.trim();
+    if (v && !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(v)) { alertNote('PLC name: letters, digits and _, starting with a letter or _'); inp.value = (scene.names && scene.names[tag]) || tag; return; }
+    if (v && /^(HmiTick|HmiInit|HmiLast|LineRun|Busy|TickTmr|PlantIO|PlantHMI)$/i.test(v)) { alertNote(v + ' is used by the exported PLC and HMI files; pick another name'); inp.value = (scene.names && scene.names[tag]) || tag; return; }
+    if (v && v !== tag && sim.sig.some((s) => s.tag !== tag && (s.plc === v || s.tag === v))) { alertNote(v + ' is already used by another signal'); inp.value = (scene.names && scene.names[tag]) || tag; return; }
+    pushUndo(); scene.names = scene.names || {}; if (v && v !== tag) scene.names[tag] = v; else delete scene.names[tag]; rebuild(); changed();
+  };
+  for (const inp of P.querySelectorAll('input.adr')) inp.onchange = () => {
+    const v = inp.value.trim().toUpperCase(), s = sim.sig.find((x) => x.tag === inp.dataset.tag), all = window.PBHMI.ioAddresses(scene);
+    const back = (msg) => { alertNote(msg); inp.value = all[inp.dataset.tag] || ''; };
+    if (v && s) {
+      if (!window.PBHMI.fitsType(v, s.t)) { back(s.t === 'Bool' ? 'A Bool signal needs a bit address like %I0.0, %Q1.7 or %M10.0' : PB.TYPES[s.t].b === 4 ? `A ${s.t} signal needs a double word address like %ID68, %QD68 or %MD104` : `An ${s.t} signal needs a word address like %IW64, %QW64 or %MW100`); return; }
+      if (v[1] !== 'M' && v[1] !== s.d) { back(s.d === 'I' ? 'This is a PLC input (sensor, button): use %I… (or %M…)' : 'This is a PLC output: use %Q… (or %M…)'); return; }
+      const other = sim.sig.find((x) => x.tag !== s.tag && window.PBHMI.overlaps(all[x.tag], v));
+      if (other) { back(v + ' is already the address of ' + other.plc); return; }
+    }
+    pushUndo(); scene.io = scene.io || {}; if (v) scene.io[inp.dataset.tag] = v; else delete scene.io[inp.dataset.tag]; changed(); renderIO();
+  };
+  liveVals();
+}
+
+/* ---------- Windows app: direct PLC connections ---------- */
+const NKEY = 'pb2.conn.v1';
+let ncfg = { driver: 'plcsim', instance: '', prefix: '', endpoint: 'opc.tcp://192.168.0.1:4840', template: '', ams: '127.0.0.1.1.1', port: 851, adsPrefix: 'PlantIO.', cycle: 100 };
+try { Object.assign(ncfg, JSON.parse(localStorage.getItem(NKEY) || '{}')); } catch (e) { /* default */ }
+let nst = { on: false, busy: false, msg: 'Not connected.', info: '', key: '', want: false }, npw = '';
+/* connected last time: connect again by itself when the app starts */
+if (ncfg.auto) { nst.want = true; nst.msg = 'Connecting…'; }
+function nativePanel() {
+  const d = ncfg.driver, v = (x) => esc(x == null ? '' : String(x));
+  let h = `<div class="note blue conn"><b>Connection</b> (Plant Builder for Windows)<div class="row"><span>Driver</span><select id="nDrv">
+    <option value="plcsim" ${d === 'plcsim' ? 'selected' : ''}>S7-PLCSIM Advanced</option><option value="opcua" ${d === 'opcua' ? 'selected' : ''}>OPC UA</option><option value="ads" ${d === 'ads' ? 'selected' : ''}>TwinCAT ADS</option><option value="modbus" ${d === 'modbus' ? 'selected' : ''}>Modbus TCP</option></select></div>
+    <div class="small mut">${d === 'plcsim' ? 'Writes the PLC inputs and reads the outputs of a PLCSIM Advanced instance, like Factory I/O.' : d === 'opcua' ? 'S7-1500 (also in PLCSIM Advanced), CODESYS, TwinCAT OPC UA server or any OPC UA PLC.' : d === 'modbus' ? 'Any PLC with Modbus TCP: S7 (MB_CLIENT / MB_SERVER), CODESYS, TwinCAT (TF6250), and others.' : 'TwinCAT 3 on this PC, or a remote PLC with a route.'}</div>`;
+  if (d === 'plcsim') h += `<div class="row"><span>Match by</span><select id="nMatch"><option value="name" ${ncfg.match !== 'address' ? 'selected' : ''}>PLC name (tags)</option><option value="address" ${ncfg.match === 'address' ? 'selected' : ''}>Address (%I / %Q)</option></select></div>
+    <div class="small mut">${ncfg.match === 'address' ? 'Writes the inputs and reads the outputs straight in the process image at the addresses of the I/O table. Tag names in TIA do not matter, and new downloads never break the link.' : 'Finds each signal by its PLC name (I/O table, first column) in the PLC tags.'}</div>
+    <div class="row"><span>Instance</span><span><select id="nInst"><option>${v(ncfg.instance)}</option></select> <button id="nRef" title="List instances">↻</button></span></div>
+    ${ncfg.match === 'address' ? '' : `<label class="row"><span>Tag prefix</span><input id="nPre" value="${v(ncfg.prefix)}" placeholder="empty = PLC tags"></label>
+    <div class="small mut">Empty prefix: PLC tags named like the signals (I/O tab, TIA tags export). Or PlantIO. for the data block.</div>`}`;
+  if (d === 'opcua') h += `<label class="row"><span>Endpoint</span><input id="nEp" value="${v(ncfg.endpoint)}"></label>
+    <label class="row"><span>Node id</span><input id="nTpl" value="${v(ncfg.template)}" placeholder="empty = find by name"></label>
+    <div class="row"><span>Security</span><select id="nSec"><option value="none" ${ncfg.security === 'none' || !ncfg.security ? 'selected' : ''}>None</option><option value="sign" ${ncfg.security === 'sign' ? 'selected' : ''}>Sign (Basic256Sha256)</option><option value="signencrypt" ${ncfg.security === 'signencrypt' ? 'selected' : ''}>Sign &amp; encrypt (Basic256Sha256)</option></select></div>
+    <label class="row"><span>User</span><input id="nUser" value="${v(ncfg.user)}" placeholder="empty = anonymous"></label>
+    ${ncfg.user ? '<label class="row"><span>Password</span><input id="nPw" type="password" value="' + v(npw) + '"></label>' : ''}
+    <div class="small mut">Empty node id: Plant Builder browses the server and finds each variable by its name. Or a pattern, e.g. ns=3;s="PlantIO"."{tag}" (S7-1500) or ns=4;s=|var|CODESYS Control Win V3 x64.Application.PlantIO.{tag}</div>`;
+  if (d === 'ads') h += `<label class="row"><span>AMS Net ID</span><input id="nAms" value="${v(ncfg.ams)}"></label><label class="row"><span>ADS port</span><input id="nPort" type="number" value="${v(ncfg.port)}"></label>
+    <label class="row"><span>Symbol prefix</span><input id="nAp" value="${v(ncfg.adsPrefix)}"></label><div class="small mut">Local TwinCAT: 127.0.0.1.1.1, port 851, GVL PlantIO (I/O tab, TwinCAT GVL).</div>`;
+  if (d === 'modbus') {
+    const cl = ncfg.mbMode === 'client', im = ncfg.mbLayout === 'image';
+    h += `<div class="row"><span>Plant Builder is</span><select id="nMbMode"><option value="server" ${cl ? '' : 'selected'}>Server (the PLC connects)</option><option value="client" ${cl ? 'selected' : ''}>Client (connects to the PLC)</option></select></div>
+    ${cl ? `<label class="row"><span>PLC address</span><input id="nMbHost" value="${v(ncfg.mbHost || '192.168.0.1')}"></label>` : ''}
+    <label class="row"><span>Port</span><input id="nMbPort" type="number" value="${v(ncfg.mbPort || 502)}"></label>
+    ${cl ? `<label class="row"><span>Unit ID</span><input id="nMbUnit" type="number" value="${v(ncfg.mbUnit == null ? 1 : ncfg.mbUnit)}"></label>
+    <div class="row"><span>Layout</span><select id="nMbLay"><option value="bits" ${im ? '' : 'selected'}>Coils / registers (CODESYS slave)</option><option value="image" ${im ? 'selected' : ''}>Process image in registers (S7 MB_SERVER)</option></select></div>
+    ${im ? `<label class="row"><span>Inputs to register</span><input id="nMbWr" type="number" value="${v(ncfg.mbWr || 0)}"></label>
+    <label class="row"><span>Outputs from register</span><input id="nMbRd" type="number" value="${v(ncfg.mbRd == null ? 100 : ncfg.mbRd)}"></label>
+    <div class="row"><span>Outputs read with</span><select id="nMbFc"><option value="3" ${+ncfg.mbFc === 4 ? '' : 'selected'}>FC3 holding registers</option><option value="4" ${+ncfg.mbFc === 4 ? 'selected' : ''}>FC4 input registers</option></select></div>
+    ` : ''}` : ''}
+    <div class="row"><span>${im ? 'Byte order' : '32-bit values (DInt, Real)'}</span><select id="nMbBo"><option value="be" ${ncfg.mbOrder === 'le' ? '' : 'selected'}>${im ? 'First byte high (Siemens)' : 'High word first (Siemens, most devices)'}</option><option value="le" ${ncfg.mbOrder === 'le' ? 'selected' : ''}>${im ? 'First byte low (CODESYS, TwinCAT)' : 'Low word first (CODESYS, TwinCAT)'}</option></select></div>
+    <div class="small mut">${cl ? (im ? 'Plant Builder writes the I image (sensors) into holding registers and reads the Q image (actuators) back: register = start + byte / 2.' : 'Sensors are written as coils / holding registers, actuators are read from discrete inputs / input registers.') : 'Like a remote I/O station: the PLC reads the sensors (discrete inputs, input registers) and writes the actuators (coils, holding registers). Set this PC\'s IP address and the port in the PLC.'} The numbers: Modbus map.</div>
+    <div class="btns"><button id="nMbMap">Modbus map (CSV)</button></div>`;
+  }
+  h += `<div class="btns"><button id="nCon" class="pri" ${nst.on ? 'disabled' : ''}>Connect</button><button id="nDis" ${nst.on || nst.want ? '' : 'disabled'} title="Disconnect, and stop trying to connect">Disconnect</button>`;
+  if (d === 'plcsim') h += `<button id="nRun">PLC Run</button><button id="nStop">PLC Stop</button>`;
+  if (d !== 'modbus') h += `<button id="nTest" ${nst.on ? '' : 'disabled'} title="Checks every signal in both directions, with the PLC in STOP">Test all signals</button>`;
+  h += `</div><div class="small" id="nSt">${esc(nst.msg)}</div>${nst.info ? `<div class="small mut">${esc(nst.info)}</div>` : ''}</div>`;
+  return h;
+}
+function saveN() { try { localStorage.setItem(NKEY, JSON.stringify(ncfg)); } catch (e) { /* ignore */ } } /* the password stays in memory only */
+const sigKey = () => { const a = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {}; return ncfg.match + '|' + sim.sig.map((s) => s.plc + s.d + s.t + a[s.tag]).join(','); };
+async function nConnect(quiet) {
+  if (nst.connecting) return;
+  nst.connecting = true;
+  try { await nConnect1(quiet); } finally { nst.connecting = false; }
+}
+/* quiet: an automatic retry. It only updates the status line, so fields being edited (or a list that is open) stay as they are. */
+function nShow(quiet) {
+  const st = $('nSt');
+  if (quiet && st) { st.textContent = nst.msg; const i = st.nextElementSibling; if (i && i.classList.contains('mut')) i.textContent = nst.info; return; }
+  renderIO();
+}
+async function nConnect1(quiet) {
+  nst.msg = 'Connecting…'; nst.key = sigKey(); nShow(quiet);
+  const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {};
+  const r = await window.pbNative.connect(Object.assign({}, ncfg, { password: npw, signals: sim.sig.map((s) => ({ tag: s.plc, d: s.d, t: s.t, a: adr[s.tag] || '' })) }));
+  nst.on = !!r.ok; nst.msg = r.ok ? 'Connected. ' + (r.msg || '') : (nst.want ? 'Waiting for the PLC (retrying): ' : 'Not connected: ') + r.error; nst.info = r.missing && r.missing.length ? 'Not found in the PLC: ' + r.missing.join(', ') : '';
+  if (r.ok && sim.mode !== 'plc') { sim.mode = 'plc'; $('selLogic').value = 'plc'; rebuild(); }
+  nShow(quiet && !r.ok);
+}
+function wireNative() {
+  const g = (id) => $(id);
+  g('nDrv').onchange = async (e) => {
+    ncfg.driver = e.target.value; saveN();
+    if (nst.on || nst.want) { nst.want = false; ncfg.auto = false; saveN(); try { await window.pbNative.disconnect(); } catch (x) { /* gone */ } nst.on = false; nst.msg = 'Disconnected (driver changed). Press Connect.'; nst.info = ''; }
+    renderIO();
+  };
+  if (g('nMatch')) g('nMatch').onchange = (e) => { ncfg.match = e.target.value; saveN(); renderIO(); };
+  const bind = (id, k, num) => { const n = g(id); if (n) n.onchange = () => { ncfg[k] = num ? +n.value : n.value.trim(); saveN(); }; };
+  bind('nPre', 'prefix'); bind('nEp', 'endpoint'); bind('nTpl', 'template'); bind('nAms', 'ams'); bind('nPort', 'port', true); bind('nAp', 'adsPrefix');
+  bind('nMbHost', 'mbHost'); bind('nMbPort', 'mbPort', true); bind('nMbUnit', 'mbUnit', true); bind('nMbWr', 'mbWr', true); bind('nMbRd', 'mbRd', true);
+  const rebind = (id, k) => { const n = g(id); if (n) n.onchange = () => { ncfg[k] = n.value; saveN(); renderIO(); }; };
+  rebind('nMbMode', 'mbMode'); rebind('nMbLay', 'mbLayout'); rebind('nMbFc', 'mbFc'); rebind('nMbBo', 'mbOrder');
+  if (g('nTest')) g('nTest').onclick = () => selfTest();
+  if (g('nMbMap')) g('nMbMap').onclick = () => saveFile(fileBase() + '_Modbus_map.csv', mbCsv());
+  if (g('nSec')) g('nSec').onchange = (e) => { ncfg.security = e.target.value; saveN(); };
+  if (g('nUser')) g('nUser').onchange = (e) => { ncfg.user = e.target.value.trim(); saveN(); renderIO(); };
+  if (g('nPw')) g('nPw').onchange = (e) => { npw = e.target.value; };
+  if (g('nInst')) g('nInst').onchange = (e) => { ncfg.instance = e.target.value; saveN(); };
+  if (g('nRef')) g('nRef').onclick = async () => {
+    const r = await window.pbNative.plcsimInstances();
+    if (!r.ok) { nst.msg = 'PLCSIM Advanced: ' + r.error; renderIO(); return; }
+    const sel = g('nInst'); sel.innerHTML = r.instances.map((n) => `<option ${n === ncfg.instance ? 'selected' : ''}>${esc(n)}</option>`).join('') || '<option value="">(no instance running)</option>';
+    if (r.instances[0] && !r.instances.includes(ncfg.instance)) { ncfg.instance = r.instances[0]; saveN(); } /* the shown instance is the one used */
+    nst.msg = r.instances.length + ' instance(s) found.'; g('nSt').textContent = nst.msg;
+  };
+  g('nCon').onclick = () => { nst.want = true; ncfg.auto = true; saveN(); return nConnect(); };
+  g('nDis').onclick = async () => { nst.want = false; ncfg.auto = false; saveN(); await window.pbNative.disconnect(); nst.on = false; nst.msg = 'Disconnected.'; nst.info = ''; renderIO(); };
+  if (g('nRun')) g('nRun').onclick = async () => { const r = await window.pbNative.plcsimCmd('run'); g('nSt').textContent = r.ok ? 'PLC: ' + (r.state || 'Run') : r.error; };
+  if (g('nStop')) g('nStop').onclick = async () => { const r = await window.pbNative.plcsimCmd('stop'); g('nSt').textContent = r.ok ? 'PLC: ' + (r.state || 'Stop') : r.error; };
+}
+/* the link looks after itself: after a lost PLC, a stopped instance or a new download it reconnects every 3 s
+   until it works again, until you press Disconnect */
+let nFail = 0, nRetryAt = 0, nTries = 0;
+/* problems that waiting does not fix: stop retrying and say so */
+const nFatal = (m) => /blocked on this PC|API not found|could not be loaded|unknown driver|PowerShell not found|BadUserAccessDenied|BadIdentityToken|user token policy|BadServiceUnsupported/i.test(m || ''); /* a refused login is not retried: the PLC may lock the user */
+setInterval(async () => {
+  if (!window.pbNative || nst.busy || nst.connecting) return;
+  if (!nst.on) {
+    if (!nst.want || Date.now() < nRetryAt) return;
+    nst.busy = true; nTries++;
+    try { await nConnect(true); } catch (e) { /* next try */ }
+    if (nst.on) nTries = 0;
+    else if (nFatal(nst.msg)) { nst.want = false; ncfg.auto = false; saveN(); nst.msg = nst.msg.replace('Waiting for the PLC (retrying): ', 'Not connected: '); renderIO(); }
+    nRetryAt = Date.now() + (nTries < 10 ? 3000 : 10000);
+    nst.busy = false; return;
+  }
+  nst.busy = true;
+  try {
+    if (nst.key !== sigKey()) { await nConnect(); nst.busy = false; return; }
+    const values = {}; for (const s of sim.sig) if (s.d === 'I') values[s.plc] = sim.I[s.tag];
+    const r = await window.pbNative.exchange(values);
+    if (r && r.skipped) { nst.busy = false; return; }
+    const ok = !!(r && r.ok), vals = (ok && r.values) || {}, outs = sim.sig.filter((s) => s.d === 'Q');
+    const got = outs.filter((s) => s.plc in vals).length;
+    /* nothing came back: the link is down (instance gone, PLC unreachable, tag list out of date) */
+    const bad = !ok || (!!r.warn && got === 0);
+    nFail = bad && !r.wait ? nFail + 1 : 0;
+    if (nFail >= 20 && nst.want) { nFail = 0; try { await window.pbNative.disconnect(); } catch (e) { /* gone */ } nst.on = false; nRetryAt = Date.now() + 1000; nst.msg = 'Link lost, reconnecting…'; renderIO(); nst.busy = false; return; }
+    plcOk = !bad; plcErr = bad ? (ok ? r.warn : r.error) || 'no answer' : '';
+    /* outputs the PLC answered for; any output it did not answer for is off */
+    if (ok && !bad && sim.mode === 'plc') for (const s of outs) sim.Q[s.tag] = PB.coerce(s.t, s.plc in vals ? vals[s.plc] : 0);
+    const n = $('nSt');
+    if (n) n.textContent = r.wait ? 'Modbus server ready: ' + r.warn + '.' : bad ? 'Link problem: ' + plcErr + (nst.want ? '. Reconnecting by itself…' : '') : 'Connected' + (r.state ? '. PLC ' + r.state : '') + (r.warn ? '. Some signals fail: ' + r.warn : '.');
+  } catch (e) { plcOk = false; plcErr = String(e); }
+  nst.busy = false;
+}, 100);
+/* I/O self-test: every signal, both directions, through the real link. A second connection plays the PLC
+   program (main.js pb:mirror): it reads the inputs and writes the outputs straight in the PLC's memory.
+   3 patterns with a value of its own per signal, so swapped or doubled addresses show up. */
+let testing = false;
+async function selfTest() {
+  if (testing || !nst.on || !window.pbNative || !window.pbNative.mirror) return;
+  if (!window.confirm('Test all signals\n\nPut the PLC in STOP first: a running program would overwrite the outputs.\n\nPlant Builder then writes test values to every input and every output of this plant for about half a minute, and checks that each one arrives on the other side. Start?')) return;
+  testing = true;
+  const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {};
+  const sigs = sim.sig.map((s) => ({ tag: s.plc, d: s.d, t: s.t, a: adr[s.tag] || '', key: s.tag }));
+  const I = sigs.filter((s) => s.d === 'I'), Q = sigs.filter((s) => s.d === 'Q'), rows = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const note = (t) => { const n = $('nSt'); if (n) n.textContent = 'Self-test: ' + t; };
+  /* 3 patterns: a value of its own per signal, its opposite, the limits of the type */
+  const P3 = { Int: [(i) => 100 + 7 * i, (i) => -(100 + 7 * i), (i) => [32767, -32768, 0, 27648][i % 4]],
+    DInt: [(i) => 100000 + 7 * i, (i) => -(100000 + 7 * i), (i) => [2147483647, -2147483648, 0, 123456789][i % 4]],
+    Word: [(i) => 1000 + 7 * i, (i) => 65535 - 7 * i, (i) => [65535, 0, 32768, 4660][i % 4]],
+    DWord: [(i) => 70000 + 7 * i, (i) => 4294967295 - 7 * i, (i) => [4294967295, 0, 2147483648, 305419896][i % 4]],
+    Real: [(i) => 1.5 + 0.25 * i, (i) => -(1.5 + 0.25 * i), (i) => [1234.5, -0.125, 0, 27648.75][i % 4]] };
+  const pats = [0, 1, 2].map((k) => (s, i) => (s.t === 'Bool' ? [i % 2 === 0, i % 2 === 1, i % 3 === 0][k] : PB.coerce(s.t, (P3[s.t] || P3.Int)[k](i))));
+  const same = (t, a, b) => (t === 'Bool' ? !!a === !!b : t === 'Real' ? Math.abs(+a - +b) <= Math.abs(+b) * 1e-6 + 1e-6 : +a === +b);
+  let opened = null;
+  try {
+    note('opening the second link…');
+    opened = await window.pbNative.mirror({ cmd: 'open', cfg: Object.assign({}, ncfg, { password: npw, signals: sigs }) });
+    if (!opened.ok) throw new Error(opened.error);
+    const miss = new Set(opened.missing || []);
+    const bad = {}; for (const s of sigs) bad[s.key] = '';
+    for (const [k, pat] of pats.entries()) {
+      note(`inputs, pattern ${k + 1} of 3…`);
+      const f = {}; I.forEach((s, i) => { f[s.key] = pat(s, i); }); sim.force = f;
+      let wrong = I, last = {};
+      for (let t = 0; t < 40 && wrong.length; t++) { await wait(200); const r = await window.pbNative.mirror({ cmd: 'x', values: {} }); last = (r && r.values) || {}; wrong = I.filter((s) => !same(s.t, last[s.tag], f[s.key])); }
+      for (const s of wrong) if (!bad[s.key]) bad[s.key] = `pattern ${k + 1}: sent ${f[s.key]}, PLC has ${last[s.tag]}`;
+    }
+    sim.force = {};
+    for (const [k, pat] of pats.entries()) {
+      note(`outputs, pattern ${k + 1} of 3…`);
+      const o = {}; Q.forEach((s, i) => { o[s.tag] = pat(s, i); });
+      let wrong = Q;
+      for (let t = 0; t < 40 && wrong.length; t++) { await window.pbNative.mirror({ cmd: 'x', values: o }); await wait(200); wrong = Q.filter((s) => !same(s.t, sim.Q[s.key], o[s.tag])); }
+      for (const s of wrong) if (!bad[s.key]) bad[s.key] = `pattern ${k + 1}: PLC wrote ${o[s.tag]}, plant has ${sim.Q[s.key]}`;
+    }
+    const zero = {}; for (const s of Q) zero[s.tag] = s.t === 'Bool' ? false : 0; await window.pbNative.mirror({ cmd: 'x', values: zero });
+    for (const s of sigs) rows.push([s.tag, s.d === 'I' ? 'I (sensor to PLC)' : 'Q (PLC to actuator)', s.t, s.a, miss.has(s.tag) ? 'not found in the PLC' : bad[s.key] ? 'FAILED' : 'OK', miss.has(s.tag) ? '' : bad[s.key]]);
+  } catch (e) { window.alert('Self-test stopped: ' + e.message); }
+  finally { sim.force = {}; try { await window.pbNative.mirror({ cmd: 'close' }); } catch (e) { /* ignore */ } testing = false; }
+  if (!rows.length) { nShow(); return; }
+  const ok = rows.filter((r) => r[4] === 'OK').length, fail = rows.filter((r) => r[4] !== 'OK');
+  const csv = 'PLC name;Direction;Type;Address;Result;Detail\r\n' + rows.map((r) => r.join(';')).join('\r\n') + '\r\n';
+  try { window.pbNative.log && window.pbNative.log('self-test: ' + ok + ' of ' + rows.length + ' OK' + (fail.length ? '; failed: ' + fail.map((r) => r[0] + ' ' + r[5]).join(' | ') : '')); } catch (e) { /* ignore */ }
+  nShow();
+  if (window.confirm(`Self-test (${ncfg.driver}): ${ok} of ${rows.length} signals OK in both directions.` + (fail.length ? '\n\nNot OK:\n' + fail.slice(0, 12).map((r) => r[0] + ': ' + (r[5] || r[4])).join('\n') + (fail.length > 12 ? '\n…' : '') : '') + '\n\nSave the full list (CSV)?')) saveFile(fileBase() + '_IO_selftest.csv', csv);
+}
+
+/* Modbus numbers of every signal, the same rule as drivers/modbus.js */
+function mbRows() {
+  const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {}, cl = ncfg.mbMode === 'client', im = cl && ncfg.mbLayout === 'image';
+  const be = ncfg.mbOrder !== 'le', wr = +ncfg.mbWr || 0, rd = ncfg.mbRd == null || ncfg.mbRd === '' ? 100 : +ncfg.mbRd;
+  return sim.sig.map((s) => {
+    const a = adr[s.tag] || '', mb = /^%([IQ])(\d+)\.([0-7])$/i.exec(a), mw = /^%([IQ])[WD](\d+)$/i.exec(a), two = /^%[IQ]D/i.test(a);
+    let area = '', no = '', ref = '';
+    if (mb && s.t === 'Bool') {
+      const byte = +mb[2], x = +mb[3];
+      if (im) { const r = (s.d === 'I' ? wr : rd) + (byte >> 1), bit = (be ? (byte & 1 ? 0 : 8) : (byte & 1 ? 8 : 0)) + x; area = s.d === 'I' ? 'holding register (written by Plant Builder)' : (+ncfg.mbFc === 4 ? 'input register' : 'holding register') + ' (read by Plant Builder)'; no = r + ' bit ' + bit; ref = ((s.d === 'Q' && +ncfg.mbFc === 4) ? 300001 : 400001) + r; }
+      else { const n = byte * 8 + x; area = s.d === 'I' ? (cl ? 'coil' : 'discrete input') : (cl ? 'discrete input' : 'coil'); no = n; ref = (area === 'coil' ? 1 : 100001) + n; }
+    } else if (mw && s.t !== 'Bool') {
+      const byte = +mw[2];
+      if (im) { const r = (s.d === 'I' ? wr : rd) + (byte >> 1); area = s.d === 'I' ? 'holding register (written by Plant Builder)' : (+ncfg.mbFc === 4 ? 'input register' : 'holding register') + ' (read by Plant Builder)'; no = two ? r + '..' + (r + 1) : r; ref = ((s.d === 'Q' && +ncfg.mbFc === 4) ? 300001 : 400001) + r; }
+      else { const n = byte >> 1; area = s.d === 'I' ? (cl ? 'holding register' : 'input register') : (cl ? 'input register' : 'holding register'); no = two ? n + '..' + (n + 1) + (be ? ' (high word first)' : ' (low word first)') : n; ref = (area === 'input register' ? 300001 : 400001) + n; }
+    }
+    return [s.plc, s.d === 'I' ? 'I (sensor to PLC)' : 'Q (PLC to actuator)', s.t, a, area, no, ref, s.desc];
+  });
+}
+const mbCsv = () => {
+  const cl = ncfg.mbMode === 'client', im = cl && ncfg.mbLayout === 'image';
+  const head = `Plant Builder is the Modbus TCP ${cl ? 'client of ' + (ncfg.mbHost || '') + ':' + (ncfg.mbPort || 502) + ', unit ' + (ncfg.mbUnit == null ? 1 : ncfg.mbUnit) + (im ? ', layout process image, byte order ' + (ncfg.mbOrder === 'le' ? 'first byte low (CODESYS/TwinCAT)' : 'first byte high (Siemens)') : ', layout coils/registers') : 'server on port ' + (ncfg.mbPort || 502)}. Numbers start at 0; the 6-digit reference starts at 1.`;
+  return head + '\r\nPLC name;Direction;Type;PLC address;Modbus area;Number (0-based);Reference;Meaning\r\n' + mbRows().map((r) => r.join(';')).join('\r\n') + '\r\n';
+};
+const sigCsv = () => { const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {}; return 'PLC name;Direction;Type;Address;Element;Meaning\r\n' + sim.sig.map((s) => [s.plc, s.d === 'I' ? 'I (sensor to PLC)' : 'Q (PLC to actuator)', s.t, adr[s.tag] || '', s.el.id, s.desc].join(';')).join('\r\n'); };
+function liveVals() {
+  for (const n of document.querySelectorAll('.val[data-tag]')) {
+    const s = sim.sig.find((x) => x.tag === n.dataset.tag); if (!s) continue;
+    const v = val(s); if (n.textContent !== v && !n.querySelector('input')) n.textContent = v;
+    n.classList.toggle('t', v === '1');
+    n.classList.toggle('click', sim.mode === 'manual' && s.d === 'Q');
+    n.classList.toggle('fclick', s.d === 'I');
+    n.classList.toggle('forced', s.tag in sim.force);
+  }
+  const fn = $('fNote'); if (fn) { const k = Object.keys(sim.force).length; fn.style.display = k ? '' : 'none'; const c = $('fCnt'); if (c) c.textContent = k; }
+  const ps = $('plcSt'); if (ps) ps.textContent = !ws ? 'Not connected.' : plcOk ? 'PLC connected.' : 'Bridge connected, PLC not reachable: ' + (plcErr || 'waiting');
+}
+document.addEventListener('click', (ev) => {
+  const f = ev.target.closest('.val.fclick');
+  if (f && !ev.target.closest('input')) { forceInput(f); return; }
+  const n = ev.target.closest('.val.click'); if (!n) return;
+  const t = n.dataset.tag; if (t in sim.Q) { sim.setQ(t, !sim.Q[t]); liveVals(); }
+});
+/* force an input, like a force table: Bool flips, Int takes a typed number; click again (or empty) releases */
+function forceInput(n) {
+  const t = n.dataset.tag, s = sim.sig.find((x) => x.tag === t); if (!s) return;
+  if (s.t === 'Bool') { if (t in sim.force) delete sim.force[t]; else sim.force[t] = !sim.I[t]; liveVals(); return; }
+  const inp = document.createElement('input'); inp.type = 'number'; inp.value = t in sim.force ? sim.force[t] : sim.I[t]; inp.style.width = '70px';
+  n.textContent = ''; n.appendChild(inp); inp.focus(); inp.select();
+  let fin = false;
+  const done = (apply) => {
+    if (fin) return; fin = true;
+    if (apply) { const v = inp.value.trim(); if (v === '') delete sim.force[t]; else if (isFinite(+v)) sim.force[t] = PB.coerce(s.t, +v); }
+    if (inp.parentNode) inp.remove(); liveVals();
+  };
+  inp.onkeydown = (e) => { if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); };
+  inp.onblur = () => done(true);
+}
+function connectBridge() {
+  if (ws) return;
+  try { ws = new WebSocket(`ws://${location.host}/ws`); } catch (e) { plcErr = String(e); ws = null; return; }
+  ws.onmessage = (ev) => {
+    let d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+    if (d.type !== 'plc') return;
+    plcOk = !!d.ok; plcErr = d.error || '';
+    if (d.ok && d.values && sim.mode === 'plc') { for (const s of sim.sig) if (s.d === 'Q' && s.plc in d.values) sim.Q[s.tag] = PB.coerce(s.t, d.values[s.plc]); plcAt = performance.now(); }
+  };
+  ws.onclose = () => { ws = null; plcOk = false; renderIO(); };
+  renderIO();
+}
+setInterval(() => {
+  if (!ws || ws.readyState !== 1) return;
+  const values = {}; for (const s of sim.sig) if (s.d === 'I') values[s.plc] = sim.I[s.tag];
+  ws.send(JSON.stringify({ type: 'plant', values, t: sim.t }));
+}, 100);
+
+function helpHtml() {
+  return `<h3>How it works</h3>
+<p class="small"><b>Build.</b> Pick items on the left. Conveyors connect when the end of one touches the start (or the side) of another. Stations, photo-eyes, feeders and exits snap onto conveyors. Products are drawn upright, so a plant reads well at any conveyor angle.</p>
+<p class="small"><b>Products.</b> Bottle, can, jar, carton, food tray, bag and pallet. Each goes empty → filled → closed → labeled. Filler (liquids) and doser (solids) fill, capper/press closes (caps, lids, seals, carton flaps), labeler labels, palletizer loads cartons on a pallet, wrapper wraps it, pusher rejects products the vision check marks as bad.</p>
+<p class="small"><b>Edit, Run, Pause.</b> <i>Edit</i> builds and changes the plant. <i>Run</i> runs the simulation. <i>Pause</i> freezes it where it is (sensors and buttons too); <i>Run</i> goes on from there. Space switches between Run and Pause, <i>Reset</i> removes all products and starts the time again.</p>
+<p class="small"><b>Who moves the plant (Logic).</b></p>
+<ul class="small" style="margin:0 0 8px 18px;padding:0">
+<li><i>Built-in (demo)</i>: a small program inside the app runs the plant, so you can see it work without a PLC. START, STOP and E-stop buttons are wired to it, and every machine does a standard cycle (product arrives, stopper holds it, work, release).</li>
+<li><i>Manual (by hand)</i>: nothing moves by itself. Click a machine or a Q value in the I/O tab to switch that output, for example to test one cylinder.</li>
+<li><i>PLC (your program)</i>: the built-in program is off. Your PLC reads the sensors and buttons (I) and switches every output (Q): conveyors, cylinders, robots, lamps. Until the PLC is connected all outputs stay off. Connect in Plant Builder for Windows directly (S7-PLCSIM Advanced, OPC UA, TwinCAT ADS; I/O tab), in the browser through the local OPC UA bridge.</li>
+</ul>
+<p class="small"><b>Signals.</b> Every element gets tags named <code>PREFIX_Signal</code>, for example <code>CV1_Run</code> or <code>FIL1_Full</code>. I = sensor into the PLC, Q = PLC output. Rename the prefix in Properties. The I/O tab gives every signal a PLC name and a PLC address (%I, %Q, %IW); change both to match your program. A new element takes the next free address, so the addresses of the others never move. The I/O tab also exports the tag table for TIA Portal, CODESYS and TwinCAT.</p>
+<p class="small"><b>Export to HMI.</b> Makes graphics, tags and scripts for WinCC Unified and for WinCC Comfort/Advanced/Professional, plus a PLC data block and a starter program. On the HMI, a conveyor moves its products while its run bit is on, a press goes down while its command is on, a fan turns while it runs. The motion lives in animation tags: in the HMI (VBScript or Unified script, your PLC program stays clean) or in one PLC block (for panels). Unified also gets a Custom Web Control that draws the whole plant. <b>Preview HMI</b> in the export window runs the exported script against this plant.</p>
+<p class="small"><b>PLC mode.</b> The starter program starts with the line stopped, like a real machine: press START on the operator panel.</p>
+<p class="small mut">Your plant is saved in this browser. Use Save to keep a copy as a file.</p>`;
+}
+
+/* ---------- files ---------- */
+const fileBase = () => (scene.name || 'plant').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'plant';
+async function saveFile(name, data) {
+  if (window.pbNative) {
+    try { const buf = data instanceof Blob ? await data.arrayBuffer() : data; const r = await window.pbNative.saveFile(name, buf); alertNote(r && r.ok ? 'Saved ' + r.path : 'Not saved.'); return !!(r && r.ok); }
+    catch (e) { alertNote('Save failed: ' + e.message); return false; }
+  }
+  if (DL) {
+    try { await DL.save({ filename: name, data }); alertNote('Saved ' + name); return true; }
+    catch (e) { alertNote(e && e.code === 'declined' ? 'Download cancelled.' : 'Download not available here.'); return false; }
+  }
+  if (!LOCAL && location.protocol !== 'file:') { alertNote('Downloads are not available in this view. Open the artifact in a browser, or use the local package.'); return false; }
+  const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/octet-stream' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000); return true;
+}
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); alertNote('Copied.'); }
+  catch (e) { $('copybox').value = s; $('copywrap').hidden = false; $('copybox').select(); }
+}
+$('bSave').onclick = () => saveFile(fileBase() + '.plant.json', JSON.stringify(scene, null, 1));
+$('bOpen').onclick = () => $('fileOpen').click();
+$('fileOpen').onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  try { const sc = JSON.parse(await f.text()); pushUndo(); loadScene(sc, 0); changed(); }
+  catch (e) { alertNote('Could not open: ' + e.message); }
+  ev.target.value = '';
+};
+
+/* ---------- header ---------- */
+/* Edit = build the plant. Run = the simulation runs. Pause = frozen where it is; Run goes on from there. */
+function setMode(m) {
+  const toEdit = m === 'edit', edgeChange = toEdit !== (mode === 'edit');
+  mode = toEdit ? 'edit' : 'run'; if (!toEdit) playing = m !== 'pause';
+  const shown = toEdit ? 'edit' : playing ? 'run' : 'pause';
+  for (const b of $('modeSeg').children) b.classList.toggle('on', b.dataset.mode === shown);
+  drag = null;
+  if (edgeChange || !setMode.done) { setMode.done = true; rebuild(); } else status();
+}
+for (const b of $('modeSeg').children) b.onclick = () => setMode(b.dataset.mode);
+$('bReset').onclick = () => { sim.reset(); sim.mode = $('selLogic').value; rebuild(); };
+/* switching away from the built-in logic starts with every output off, like a PLC that has not written anything yet */
+function zeroQ() { for (const k in sim.Q) sim.Q[k] = typeof sim.Q[k] === 'boolean' ? false : 0; }
+$('selLogic').onchange = (e) => { sim.mode = e.target.value; if (sim.mode !== 'local') zeroQ(); rebuild(); if (sim.mode === 'plc') showTab('io'); };
+const plcLinked = () => (window.pbNative ? nst.on && plcOk : !!ws && plcOk);
+$('selSpeed').onchange = (e) => { speed = +e.target.value; };
+const presets = window.PB_PRESETS;
+$('selPreset').innerHTML = '<option value="">Choose…</option>' + Object.keys(presets).map((k) => `<option value="${k}">${esc(presets[k].name)}</option>`).join('');
+$('selPreset').onchange = (e) => { const k = e.target.value; if (!k) return; pushUndo(); loadScene(clone(presets[k]), k === 'empty' ? 0 : 14); if (k === 'empty') setMode('edit'); changed(); e.target.value = ''; };
+$('bTags').onclick = () => { showTags = !showTags; $('bTags').classList.toggle('on', showTags); drawUI(); };
+$('zIn').onclick = () => setZoom(zoom * 1.25); $('zOut').onclick = () => setZoom(zoom / 1.25); $('zFit').onclick = fit;
+$('wrap').addEventListener('wheel', (ev) => { if (!ev.ctrlKey) return; ev.preventDefault(); setZoom(zoom * (ev.deltaY < 0 ? 1.1 : 1 / 1.1)); }, { passive: false });
+function showTab(t) {
+  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === t);
+  for (const p of ['props', 'io', 'help']) $('p-' + p).hidden = p !== t;
+  if (t === 'io') renderIO();
+}
+for (const b of $('tabs').children) b.onclick = () => showTab(b.dataset.tab);
+$('p-help').innerHTML = helpHtml();
+$('bExport').onclick = () => window.PBHMI && window.PBHMI.open(api);
+
+function status() {
+  const t = Math.floor(sim.t), mm = String(Math.floor(t / 60)).padStart(2, '0'), ss = String(t % 60).padStart(2, '0');
+  const lg = { local: 'Built-in logic', manual: 'Manual', plc: 'PLC' }[sim.mode];
+  const plc = sim.mode === 'plc' ? (window.pbNative ? (nst.on ? (plcOk ? ' · PLC connected' : ' · PLC link problem') : ' · PLC not connected') : ws ? (plcOk ? ' · PLC connected' : ' · bridge up, PLC not reachable') : ' · PLC not connected') : '';
+  $('st').innerHTML = `${mode === 'edit' ? '<b>Edit</b> (paused)' : playing ? '<b>Running</b>' : '<b>Paused</b>'} · ${mm}:${ss} · made <b>${sim.stats.made}</b> · done <b>${sim.stats.out}</b> · rejected <b>${sim.stats.rej}</b> · ${lg}${plc}`;
+  const bn = $('modeBanner');
+  if (bn) {
+    const k = mode === 'edit' ? '' : sim.mode === 'local' ? 'demo' : sim.mode === 'manual' ? 'man' : plcLinked() ? 'plcok' : 'plcwait';
+    const txt = {
+      demo: '<b>Built-in demo logic</b> is running the plant, like a small PLC inside the app. The buttons and machines are wired to it. For your own PLC: Logic → PLC.',
+      man: '<b>Manual:</b> nothing moves by itself. Click a machine or a Q value (I/O tab) to switch that output.',
+      plcok: '<b>PLC:</b> your PLC program switches every output. The buttons and sensors only go to the PLC.',
+      plcwait: '<b>PLC:</b> waiting for the PLC. All outputs stay off until it is connected (I/O tab → Connection).',
+    }[k] || '';
+    bn.className = 'banner ' + k; bn.innerHTML = txt && !playing ? '<b>Paused</b> (press Run or Space to go on). ' + txt : txt; bn.style.display = txt ? '' : 'none';
+  }
+}
+
+/* ---------- loop ---------- */
+let last = performance.now(), uiT = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  /* PLC mode without a working link: all outputs off, nothing moves by itself */
+  if (sim.mode === 'plc' && !plcLinked()) zeroQ();
+  if (mode === 'run' && playing) {
+    let t = dt * speed;
+    while (t > 1e-6) { const h = Math.min(1 / 60, t); sim.step(h); t -= h; }
+    R.update(sim);
+    if (window.PBHMI && window.PBHMI.live) window.PBHMI.live(sim, dt);
+  }
+  uiT += dt; if (uiT > 0.25) { uiT = 0; liveVals(); status(); }
+  requestAnimationFrame(frame);
+}
+
+const api = { scene: () => scene, sim: () => sim, R: () => R, saveFile, copyText, note: alertNote, fileBase, changed, pushUndo };
+window.PBAPP = api;
+
+/* ---------- start ---------- */
+R = new window.PBRender(svg, { grid: false, hit: true });
+buildPalette();
+let start = null;
+try { const s = localStorage.getItem(KEY); if (s) start = JSON.parse(s); } catch (e) { start = null; }
+const pre = window.pbNative && ncfg.auto ? 0 : 14; /* connecting to the PLC at start-up: no demo run first */
+try { loadScene(start || clone(presets.bottling), pre); } catch (e) { loadScene(clone(presets.bottling), pre); }
+setMode('run');
+/* Tools > Build HMI screen in TIA Portal: ask the open TIA project for its screen size, then build */
+if (window.pbNative && window.pbNative.onMenu) {
+  let tiaRun = false;
+  window.pbNative.onMenu(async (what) => {
+    if (what === 'pic') { openPic(null); return; }
+    if (what === 'cds-build' && !tiaRun) {
+      tiaRun = true;
+      try {
+        const spec = window.PBHMI.tiaSpec(scene, 1024, 768), png = await window.PBHMI.specPngs(spec);
+        const b = await window.pbNative.codesys({ spec, png, io: 'PlantIO' });
+        if (b && b.msg && /starting/.test(b.msg)) alertNote(b.msg); else if (b && !b.ok) window.alert('CODESYS: ' + (b.error || b.msg));
+      } catch (e) { window.alert('CODESYS: ' + e.message); } finally { tiaRun = false; }
+      return;
+    }
+    if (what === 'tc-build' && !tiaRun) {
+      tiaRun = true;
+      try {
+        alertNote('TwinCAT: building the screen…');
+        const spec = window.PBHMI.tiaSpec(scene, 1024, 768), png = await window.PBHMI.specPngs(spec);
+        const b = await window.pbNative.twincat({ cmd: 'build', spec, png, io: (ncfg.adsPrefix || 'PlantIO.').replace(/\.$/, '') || 'PlantIO' });
+        window.alert('TwinCAT: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
+      } catch (e) { window.alert('TwinCAT: ' + e.message); } finally { tiaRun = false; }
+      return;
+    }
+    if (what !== 'tia-build' || tiaRun) return;
+    tiaRun = true;
+    try {
+      alertNote('TIA Portal: connecting to the open project…');
+      const a = await window.pbNative.tia({ cmd: 'size' });
+      if (!a.ok) { window.alert('TIA Portal: ' + (a.error || a.msg)); return; }
+      const m = /(\d+)x(\d+)/.exec(a.msg || ''), W = m ? +m[1] : 800, H = m ? +m[2] : 480;
+      alertNote(`TIA Portal: building the screen (${W} x ${H})…`);
+      const spec = window.PBHMI.tiaSpec(scene, W, H);
+      const b = await window.pbNative.tia({ cmd: 'build', spec });
+      window.alert('TIA Portal: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
+    } catch (e) { window.alert('TIA Portal: ' + e.message); } finally { tiaRun = false; }
+  });
+}
+/* ---------- Photo to HMI graphic (picture.js): photo -> flat HMI picture -> SVG / PNG / BMP and a Picture element ---------- */
+const PIC = { src: null, opt: {}, crop: null, erase: [], over: {}, el: null, last: null, svg: '', t: 0, busy: false };
+const picInputs = { pcStyle: 'style', pcBg: 'bg', pcTol: 'tol', pcColors: 'colors', pcDetail: 'detail', pcSmooth: 'smooth', pcOutline: 'outline', pcLines: 'lines', pcSize: 'size' };
+const PHOTO_RE = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+function picMsg(s) { $('pcMsg').textContent = s; }
+function picLoadUrl(url, name) {
+  return new Promise((res) => {
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 900 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+      const c = $('pcSrc'); c.width = w; c.height = h; const g = c.getContext('2d'); g.clearRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+      PIC.src = g.getImageData(0, 0, w, h); $('pcDrop').hidden = true;
+      if (name) $('pcName').value = String(name).replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_ -]/g, '').slice(0, 40) || 'Machine';
+      res(true);
+    };
+    im.onerror = () => { picMsg('This file is not a picture the browser can read (use JPG or PNG).'); res(false); };
+    im.src = url;
+  });
+}
+async function picLoadFile(f) {
+  if (!f || !/^image\//.test(f.type)) { picMsg('Please choose a JPG or PNG photo.'); return; }
+  const url = URL.createObjectURL(f);
+  PIC.crop = null; PIC.erase = []; PIC.over = {}; $('pcCrop').hidden = true;
+  if (await picLoadUrl(url, f.name)) picRun(true);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function picOpt() {
+  const o = {};
+  for (const id in picInputs) o[picInputs[id]] = $(id).type === 'range' || $(id).id === 'pcSize' ? +$(id).value : $(id).value;
+  o.accent = $('pcAccOn').checked ? $('pcAcc').value : '';
+  return o;
+}
+function picSetOpt(o) {
+  for (const id in picInputs) if (o && o[picInputs[id]] != null) $(id).value = o[picInputs[id]];
+  $('pcAccOn').checked = !!(o && o.accent); if (o && o.accent && PBPIC.isHex(o.accent)) $('pcAcc').value = o.accent;
+}
+function picRun(now) {
+  clearTimeout(PIC.t);
+  PIC.t = setTimeout(() => {
+    if (!PIC.src) return;
+    const o = Object.assign(picOpt(), { crop: PIC.crop, eraseAt: PIC.erase, colorsOverride: PIC.over.list });
+    try {
+      const t0 = performance.now(), r = PBPIC.convert(PIC.src, o);
+      PIC.last = r; PIC.svg = PBPIC.svgFile(r.pic, 480, $('pcName').value);
+      $('pcOut').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(PIC.svg);
+      const used = r.colors.map((c, j) => j).filter((j) => r.counts[j]);
+      $('pcSw').innerHTML = '<span class="small mut">Colors (click to change):</span>' + used.map((j) => `<label style="background:${r.colors[j]}" title="${r.colors[j]}"><input type="color" data-j="${j}" value="${r.colors[j]}"></label>`).join('');
+      for (const inp of $('pcSw').querySelectorAll('input')) inp.oninput = () => { const L = (PIC.over.list = PIC.over.list || []); L[+inp.dataset.j] = inp.value; picRun(); };
+      picMsg(`${r.w} × ${r.h} px traced, ${r.pic.layers.length} colors, SVG ${(PIC.svg.length / 1024).toFixed(0)} KB, ${Math.round(performance.now() - t0)} ms.` +
+        (PIC.svg.length > 400000 ? ' Large: use fewer colors, more Simplify or a lower resolution.' : ''));
+    } catch (e) { picMsg('Could not convert: ' + e.message); }
+  }, now ? 0 : 160);
+}
+function openPic(el) {
+  const d = $('dlgPic');
+  PIC.el = el && el.type === 'pic' ? el.id : null; PIC.erase = []; PIC.over = {}; PIC.crop = null; $('pcCrop').hidden = true;
+  if (el && el.type === 'pic' && typeof el.photo === 'string' && PHOTO_RE.test(el.photo)) {
+    const o = el.popt && typeof el.popt === 'object' ? el.popt : {};
+    picSetOpt(o); $('pcName').value = String(o.name || el.id).slice(0, 40);
+    PIC.crop = o.crop && typeof o.crop === 'object' ? { x: +o.crop.x || 0, y: +o.crop.y || 0, w: +o.crop.w || 0, h: +o.crop.h || 0 } : null;
+    PIC.erase = Array.isArray(o.eraseAt) ? o.eraseAt.filter((p) => p && isFinite(p.x) && isFinite(p.y)).map((p) => ({ x: +p.x, y: +p.y })) : [];
+    PIC.over = { list: Array.isArray(o.over) ? o.over.map((c) => (PBPIC.isHex(c) ? c : null)) : undefined };
+    picLoadUrl(el.photo).then((ok) => { if (ok) { picShowCrop(); picRun(true); } });
+  } else if (!PIC.src) { $('pcDrop').hidden = false; $('pcOut').removeAttribute('src'); $('pcSw').innerHTML = ''; picMsg(''); }
+  else picRun(true);
+  $('pcAdd').textContent = PIC.el ? 'Update picture' : 'Add to plant';
+  if (!d.open) d.showModal();
+}
+function picShowCrop() {
+  const c = PIC.crop, box = $('pcCrop'), cv = $('pcSrc');
+  if (!c || !PIC.src) { box.hidden = true; return; }
+  const r = cv.getBoundingClientRect(), pr = $('pcSrcBox').getBoundingClientRect(), k = r.width / cv.width;
+  Object.assign(box.style, { left: (r.left - pr.left + c.x * k) + 'px', top: (r.top - pr.top + c.y * k) + 'px', width: (c.w * k) + 'px', height: (c.h * k) + 'px' }); box.hidden = false;
+}
+(function picWire() {
+  $('pcClose').onclick = () => $('dlgPic').close();
+  $('pcLoad').onclick = () => $('pcFile').click();
+  $('pcFile').onchange = (ev) => { picLoadFile(ev.target.files[0]); ev.target.value = ''; };
+  const box = $('pcSrcBox');
+  box.addEventListener('dragover', (ev) => ev.preventDefault());
+  box.addEventListener('drop', (ev) => { ev.preventDefault(); const f = ev.dataTransfer.files && ev.dataTransfer.files[0]; if (f) picLoadFile(f); });
+  document.addEventListener('paste', (ev) => {
+    if (!$('dlgPic').open) return;
+    for (const it of (ev.clipboardData && ev.clipboardData.items) || []) if (/^image\//.test(it.type)) { picLoadFile(it.getAsFile()); ev.preventDefault(); return; }
+  });
+  for (const id in picInputs) $(id).addEventListener('input', () => { if (/pcColors|pcBg|pcTol|pcSmooth|pcSize/.test(id)) { PIC.over = {}; PIC.erase = []; } picRun(); });
+  $('pcAcc').addEventListener('input', () => { $('pcAccOn').checked = true; picRun(); });
+  $('pcAccOn').addEventListener('change', () => picRun());
+  $('pcName').addEventListener('change', () => picRun());
+  /* frame: drag on the photo */
+  const cv = $('pcSrc'); let p0 = null;
+  const at = (ev) => { const r = cv.getBoundingClientRect(), k = cv.width / r.width; return { x: PB.clamp((ev.clientX - r.left) * k, 0, cv.width), y: PB.clamp((ev.clientY - r.top) * k, 0, cv.height) }; };
+  cv.addEventListener('pointerdown', (ev) => { if (!PIC.src) return; p0 = at(ev); cv.setPointerCapture(ev.pointerId); });
+  cv.addEventListener('pointermove', (ev) => { if (!p0) return; const p = at(ev); PIC.crop = { x: Math.min(p0.x, p.x), y: Math.min(p0.y, p.y), w: Math.abs(p.x - p0.x), h: Math.abs(p.y - p0.y) }; picShowCrop(); });
+  cv.addEventListener('pointerup', () => { if (!p0) return; p0 = null; if (PIC.crop && (PIC.crop.w < 8 || PIC.crop.h < 8)) PIC.crop = null; picShowCrop(); PIC.erase = []; PIC.over = {}; picRun(true); });
+  $('pcReset').onclick = () => { PIC.crop = null; PIC.erase = []; PIC.over = {}; picShowCrop(); picRun(true); };
+  /* click on the graphic: remove that part */
+  $('pcOut').addEventListener('click', (ev) => {
+    if (!PIC.last) return;
+    const im = $('pcOut'), r = im.getBoundingClientRect(), p = PIC.last.pic, m = p.outline ? Math.ceil(p.outline.w) + 1 : 1;
+    const x = ((ev.clientX - r.left) / r.width * (p.vw + 2 * m) - m) / p.vw, y = ((ev.clientY - r.top) / r.height * (p.vh + 2 * m) - m) / p.vh;
+    if (x < 0 || y < 0 || x > 1 || y > 1) return;
+    PIC.erase.push({ x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 }); picRun(true);
+  });
+  $('pcUndo').onclick = () => { if (PIC.erase.length) { PIC.erase.pop(); picRun(true); } };
+  const base = () => (String($('pcName').value || 'Machine').trim().replace(/[^A-Za-z0-9_-]+/g, '_') || 'Machine');
+  const pngOf = (w) => new Promise((res, rej) => {
+    if (!PIC.last) { rej(new Error('No picture yet')); return; }
+    const svg = PBPIC.svgFile(PIC.last.pic, w), m = /height="(\d+)"/.exec(svg), h = m ? +m[1] : w, im = new Image();
+    im.onload = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(im, 0, 0, w, h); res({ c, g, w, h }); };
+    im.onerror = () => rej(new Error('PNG failed')); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+  const blob = (c) => new Promise((res) => c.toBlob(res, 'image/png'));
+  const pngW = () => PB.clamp(Math.round(+$('pcPngW').value || 256), 16, 4000);
+  $('pcSvg').onclick = () => { if (PIC.last) saveFile(base() + '.svg', new Blob([PBPIC.svgFile(PIC.last.pic, pngW(), $('pcName').value)], { type: 'image/svg+xml' })); };
+  $('pcPng').onclick = async () => { try { const r = await pngOf(pngW()); saveFile(base() + '.png', await blob(r.c)); } catch (e) { picMsg(e.message); } };
+  $('pcZip').onclick = async () => {
+    if (!PIC.last) return;
+    if (!window.JSZip) { picMsg('ZIP is not available here (no JSZip). Save SVG and PNG one by one.'); return; }
+    try {
+      const n = base(), z = new window.JSZip(), w = pngW(), a = await pngOf(w), b = await pngOf(w * 2);
+      z.file(n + '.svg', PBPIC.svgFile(PIC.last.pic, w, $('pcName').value));
+      z.file(n + '.png', await blob(a.c)); z.file(n + '@2x.png', await blob(b.c));
+      z.file(n + '.bmp', PBPIC.bmp24(a.g.getImageData(0, 0, a.w, a.h).data, a.w, a.h));
+      z.file('README.txt', PBPIC.README(n));
+      saveFile(n + '_HMI_graphic.zip', await z.generateAsync({ type: 'blob' }));
+    } catch (e) { picMsg('ZIP failed: ' + e.message); }
+  };
+  $('pcAdd').onclick = () => {
+    if (!PIC.last || !PIC.src) { picMsg('Load a photo first.'); return; }
+    /* keep the photo (JPEG) and the settings, so the picture can be edited later */
+    const cv2 = document.createElement('canvas'); cv2.width = PIC.src.width; cv2.height = PIC.src.height;
+    const g2 = cv2.getContext('2d'); g2.fillStyle = '#fff'; g2.fillRect(0, 0, cv2.width, cv2.height); g2.drawImage($('pcSrc'), 0, 0);
+    const photo = cv2.toDataURL('image/jpeg', 0.85);
+    const popt = Object.assign(picOpt(), { name: $('pcName').value, crop: PIC.crop, eraseAt: PIC.erase, over: PIC.over.list || [] });
+    pushUndo();
+    let el = PIC.el && byId(PIC.el);
+    if (!el) { if (mode !== 'edit') setMode('edit'); const c = viewCenter(); el = PB.make(scene, 'pic', snap(c.x), snap(c.y), {}); scene.els.push(el); }
+    el.pic = PBPIC.clean(PIC.last.pic); el.photo = photo; el.popt = popt;
+    if (!el.w || !PIC.el) el.w = Math.round(PB.clamp(PIC.last.w * 0.6, 60, 400));
+    sel = el.id; rebuild(); changed(); $('dlgPic').close();
+    alertNote(`Picture ${el.id} ${PIC.el ? 'updated' : 'added'}. It goes into the HMI screens too.`);
+  };
+})();
+
+window.addEventListener('resize', () => { if (Math.abs(zoom - 1) < 2) fit(); });
+requestAnimationFrame(frame);
+})();

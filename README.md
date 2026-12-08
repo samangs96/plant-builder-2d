@@ -1,0 +1,114 @@
+# Plant Builder 2D
+
+**Build a 2D production line, run it with your own PLC program, and export it to the HMI.**
+
+Plant Builder 2D is a free Windows app for PLC programmers and automation students. You draw a
+plant from ready-made parts (conveyors, fillers, cappers, robots, tanks, valves, sensors, push
+buttons), and every part brings its PLC signals with it. Then you connect a real or simulated PLC
+and test your program against a moving plant instead of a tag table.
+
+> **Status: Beta.** It works and is tested, but it is young. Please use it only with simulators
+> (PLCSIM Advanced, TwinCAT, CODESYS Control Win) or a PLC on your desk. **Never connect it to a
+> PLC that runs a real machine.**
+
+![Bottling line running](docs/screenshots/01_run.png)
+
+## What it does
+
+- **Build** a plant by clicking parts onto conveyors. Drag, rotate, set lengths and angles.
+  Seven sample plants are included (bottling, packaging, tank farm, robot cell and more).
+- **Signals for free.** Each part creates its I/O: Bool, Int, DInt, Real, Word, DWord, with
+  addresses for the PLC tag table. Export them as CSV, TIA Portal `.xlsx`, CODESYS GVL or
+  TwinCAT GVL.
+- **Run** the plant three ways: built-in demo logic, by hand (force any output), or from your
+  PLC program.
+- **Connect directly** to:
+  - Siemens S7-PLCSIM Advanced (local API)
+  - Beckhoff TwinCAT 3 (ADS)
+  - CODESYS and any OPC UA server
+  - Modbus TCP (client and server)
+- **Self-test** every signal in both directions with one click ("Test all signals").
+- **Export to the HMI:** WinCC Unified, WinCC Comfort/Advanced/Professional, CODESYS
+  visualization and TwinCAT PLC HMI (visualization) screens, with the animation logic in JavaScript, VBScript or SCL.
+- **Photo to HMI graphic:** turn a photo of a pump or a machine into a clean SVG/PNG symbol for
+  WinCC, CODESYS or TwinCAT.
+
+![I/O list with PLC addresses](docs/screenshots/02_io.png)
+
+![Robot cell](docs/screenshots/03_robots.png)
+
+## Download
+
+Get the latest Windows build from the
+[Releases page](https://github.com/samangs96/plant-builder-2d/releases).
+
+1. Download `PlantBuilder2D_vX.Y.Z_Windows_x64.zip` and unzip it.
+2. Start `PlantBuilder2D.exe`. No installation is needed.
+
+Beta builds are **not code-signed yet**, so Windows SmartScreen may warn you the first time:
+click **More info**, then **Run anyway**. Signed builds are planned through the
+[SignPath Foundation](https://signpath.org) (see [Code signing policy](CODE_SIGNING_POLICY.md)).
+
+### Uninstall
+
+Plant Builder 2D does not install anything. To remove it:
+
+1. Delete the unzipped `PlantBuilder2D_...` folder.
+2. Optional: delete the app's saved settings in `%APPDATA%\Plant Builder 2D`.
+3. Optional: your saved plants and exports are in `Documents\Plant Builder`. Keep them or delete them.
+
+## Tested with
+
+| Target | Connection | Result (v0.5.10) |
+|---|---|---|
+| S7-PLCSIM Advanced V8 | local API | all 78 signals, both directions |
+| TwinCAT 3 (XAR) | ADS | all 78 signals, both directions |
+| CODESYS Control Win V3 | OPC UA | all 78 signals, both directions |
+| Modbus TCP | client / server | offline test suite only |
+
+## Build from source
+
+You need Windows 10/11, [Node.js](https://nodejs.org) 22 and Python 3.
+
+```bash
+python build.py                  # puts src/*.js into one page: winapp/page/index.html
+cd winapp
+npm ci
+npx electron@45.6.1 .           # run from source
+npx @electron/packager . PlantBuilder2D --platform=win32 --arch=x64 --electron-version=45.6.1 --icon=icon.ico
+```
+
+The release builds are made by [GitHub Actions](.github/workflows/build.yml) from this repository.
+
+### Project layout
+
+| Path | What it is |
+|---|---|
+| `src/` | The app: model and simulation (`core.js`), drawing, HMI and PLC exports, UI |
+| `winapp/` | Electron shell for Windows and the PLC drivers (`winapp/drivers/`) |
+| `bridge/` | Optional Python OPC UA bridge and a fake PLC for tests without TIA |
+| `test/` | Test scripts |
+
+## Known limitations
+
+- Modbus TCP is tested against a software server only, not yet against a real PLC.
+- Builds are not signed yet (see above).
+- WinCC exports have been tested with TIA Portal V21; older versions may need small changes.
+- Windows only. The page in `web/` also opens in a browser, but without PLC connections.
+
+## License
+
+Plant Builder 2D is free software under the [GNU General Public License v3.0](LICENSE).
+Third-party parts and their licenses are listed in [NOTICE.md](NOTICE.md).
+
+## Trademarks
+
+SIMATIC, TIA Portal, WinCC, S7-PLCSIM and STEP 7 are trademarks of Siemens AG. TwinCAT is a
+trademark of Beckhoff Automation GmbH. CODESYS is a trademark of CODESYS GmbH. This project is
+independent and is not affiliated with, endorsed by or sponsored by these companies. Their names
+are used only to say which products the app works with.
+
+## Author
+
+Made by Saman, automation engineer and M.Sc. student at Technische Hochschule Deggendorf.
+Bug reports and ideas are welcome in [Issues](https://github.com/samangs96/plant-builder-2d/issues).

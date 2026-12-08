@@ -1,0 +1,225 @@
+'use strict';
+/* Plant Builder 2D for Windows: the same plant editor and simulator as the web version,
+   plus direct PLC connections (S7-PLCSIM Advanced, OPC UA, TwinCAT ADS) and normal file saving. */
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+/* English everywhere, whatever the Windows language: menus, context menus, pickers, number formats */
+app.commandLine.appendSwitch('lang', 'en-US');
+const path = require('path');
+const fs = require('fs');
+
+const DRIVERS = { opcua: './drivers/opcua', ads: './drivers/ads', plcsim: './drivers/plcsim', modbus: './drivers/modbus' };
+let win = null, drv = null, drvName = '', busy = false;
+const logLines = [];
+const log = (s) => { logLines.push(new Date().toISOString().slice(11, 19) + ' ' + s); if (logLines.length > 300) logLines.shift(); };
+
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+function createWindow() {
+  const kiosk = process.argv.includes('--kiosk');
+  win = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 900, minHeight: 600, title: 'Plant Builder 2D', backgroundColor: '#eef1f5',
+    icon: path.join(__dirname, 'icon.png'), kiosk, fullscreen: process.argv.includes('--fullscreen'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  win.loadFile(path.join(__dirname, 'page', 'index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); } });
+  win.on('closed', () => { win = null; });
+}
+
+function menu() {
+  const t = [
+    { label: 'File', submenu: [
+      { label: 'Open export folder', click: () => shell.openPath(outDir()) },
+      { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
+    { label: 'View', submenu: [
+      { role: 'reload', label: 'Reload' }, { type: 'separator' },
+      { role: 'resetZoom', label: 'Actual size' }, { role: 'zoomIn', label: 'Zoom in' }, { role: 'zoomOut', label: 'Zoom out' }, { type: 'separator' },
+      { role: 'togglefullscreen', label: 'Full screen' },
+      { label: 'Touch panel mode (kiosk)', type: 'checkbox', click: (m) => { if (win) win.setKiosk(m.checked); } },
+      { type: 'separator' }, { role: 'toggleDevTools', label: 'Developer tools' }] },
+    { label: 'Tools', submenu: [
+      { label: 'Photo to HMI graphic…', click: () => { if (win) win.webContents.send('pb:menu', 'pic'); } },
+      { type: 'separator' },
+      { label: 'Build HMI screen in TIA Portal', click: () => { if (win) win.webContents.send('pb:menu', 'tia-build'); } },
+      { label: 'TIA Portal check', click: () => runTia({ cmd: 'info' }).then((r) => dialog.showMessageBox(win, { type: r.ok ? 'info' : 'warning', title: 'TIA Portal', message: r.ok ? 'TIA Portal check done' : 'TIA Portal check failed', detail: (r.msg || r.error || '') + '\n\nDetails: ' + tiaLog() })) },
+      { type: 'separator' },
+      { label: 'Build screen in TwinCAT', click: () => { if (win) win.webContents.send('pb:menu', 'tc-build'); } },
+      { label: 'Build screen in CODESYS', click: () => { if (win) win.webContents.send('pb:menu', 'cds-build'); } },
+      { label: 'TwinCAT check', click: () => runTia({ cmd: 'info' }, 'tc').then((r) => dialog.showMessageBox(win, { type: r.ok ? 'info' : 'warning', title: 'TwinCAT', message: r.ok ? 'TwinCAT check done' : 'TwinCAT check failed', detail: (r.msg || r.error || '') + '\n\nDetails: ' + tiaLog('tc') })) }] },
+    { label: 'Help', submenu: [
+      { label: 'Connection log', click: () => dialog.showMessageBox(win, { type: 'info', title: 'Connection log', message: 'Last messages', detail: logLines.slice(-40).join('\n') || '(empty)' }) },
+      { label: 'Read me', click: () => shell.openPath(path.join(__dirname, 'README.txt')) },
+      { label: 'About', click: () => dialog.showMessageBox(win, { type: 'info', title: 'Plant Builder 2D', message: 'Plant Builder 2D ' + app.getVersion(), detail: 'Electron ' + process.versions.electron + ', Node ' + process.versions.node }) }] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(t));
+}
+
+function outDir() {
+  const d = path.join(app.getPath('documents'), 'Plant Builder');
+  try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* ignore */ }
+  return d;
+}
+
+ipcMain.handle('pb:save', async (ev, name, data) => {
+  const safe = String(name || 'plant.txt').replace(/[\\/:*?"<>|]+/g, '_');
+  const ext = path.extname(safe).slice(1) || 'txt';
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(outDir(), safe), filters: [{ name: ext.toUpperCase(), extensions: [ext] }, { name: 'All files', extensions: ['*'] }] });
+  if (r.canceled || !r.filePath) return { ok: false };
+  const buf = typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data instanceof ArrayBuffer ? new Uint8Array(data) : data);
+  fs.writeFileSync(r.filePath, buf);
+  return { ok: true, path: r.filePath };
+});
+ipcMain.handle('pb:reveal', (ev, p) => { if (p) shell.showItemInFolder(p); else shell.openPath(outDir()); return true; });
+
+async function drop() {
+  const d = drv; drv = null; drvName = '';
+  if (d) { try { await d.disconnect(); } catch (e) { /* ignore */ } }
+}
+ipcMain.handle('pb:connect', async (ev, cfg) => {
+  await drop();
+  const file = DRIVERS[cfg && cfg.driver]; if (!file) return { ok: false, error: 'unknown driver' };
+  const D = require(file), d = new D(log);
+  log(`connect ${cfg.driver} ${cfg.endpoint || cfg.instance || cfg.ams || ''}`);
+  try {
+    const r = await d.connect(cfg);
+    drv = d; drvName = cfg.driver;
+    log('connected: ' + r.msg + (r.missing && r.missing.length ? ' missing: ' + r.missing.join(',') : ''));
+    return r;
+  } catch (e) {
+    log('connect failed: ' + e.message);
+    try { await d.disconnect(); } catch (x) { /* ignore */ }
+    return { ok: false, error: e.message };
+  }
+});
+/* I/O self-test: a second connection to the same PLC that plays the PLC program. It writes the outputs (Q) and
+   reads the inputs (I) straight in the PLC's memory, so every signal can be checked in both directions.
+   The PLC should be in STOP (or its program must not write these outputs). */
+let mir = null;
+ipcMain.handle('pb:log', (ev, m) => { log(String(m)); return true; });
+ipcMain.handle('pb:mirror', async (ev, m) => {
+  try {
+    if (m.cmd === 'open') {
+      if (mir) { try { await mir.disconnect(); } catch (e) { /* ignore */ } mir = null; }
+      if (m.cfg.driver === 'modbus') return { ok: false, error: 'The self-test needs a PLC driver (PLCSIM Advanced, TwinCAT ADS or OPC UA). For Modbus the PLC is the other side of the link.' };
+      const file = DRIVERS[m.cfg.driver]; if (!file) return { ok: false, error: 'unknown driver' };
+      const D = require(file), d = new D((x) => log('self-test: ' + x));
+      const cfg = Object.assign({}, m.cfg, { mirror: true, signals: m.cfg.signals.map((s) => Object.assign({}, s, { d: s.d === 'I' ? 'Q' : 'I' })) });
+      if (m.cfg.driver === 'plcsim') cfg.signals = m.cfg.signals; // plcsim.ps1 swaps the areas itself
+      const r = await d.connect(cfg); mir = d; log('self-test link: ' + (r.msg || 'open')); return r;
+    }
+    if (m.cmd === 'x') { if (!mir) return { ok: false, error: 'self-test link not open' }; return await mir.exchange(m.values || {}); }
+    if (m.cmd === 'close') { if (mir) { try { await mir.disconnect(); } catch (e) { /* ignore */ } } mir = null; return { ok: true }; }
+    return { ok: false, error: 'unknown' };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('pb:disconnect', async () => { await drop(); log('disconnected'); return { ok: true }; });
+let lastErr = '';
+ipcMain.handle('pb:exchange', async (ev, values) => {
+  if (!drv) return { ok: false, error: 'not connected' };
+  if (busy) return { ok: true, values: {}, skipped: true };
+  busy = true;
+  try {
+    const r = await drv.exchange(values || {});
+    const e = r.ok ? (r.warn || '') : r.error; if (e && e !== lastErr) log(drvName + ': ' + e); lastErr = e;
+    return r;
+  } catch (e) { return { ok: false, error: e.message }; } finally { busy = false; }
+});
+ipcMain.handle('pb:plcsim-list', async () => require('./drivers/plcsim').instances(log));
+ipcMain.handle('pb:plcsim-cmd', async (ev, c) => (c === 'run' || c === 'stop') ? require('./drivers/plcsim').cmd(c) : { ok: false, error: 'unknown' });
+/* TIA Portal Openness: drivers/tia.ps1 runs in a new PowerShell for every job (so it never keeps TIA attached).
+   Only the open project on this PC is changed; nothing goes online and nothing is deleted. */
+const tiaLog = (k) => path.join(__dirname, (k || 'tia') + '_last.log');
+let tiaBusy = false, tiaProc = null;
+app.on('before-quit', () => { if (tiaProc) { try { tiaProc.kill(); } catch (e) { /* gone */ } } });
+/* kind 'tia' (drivers/tia.ps1, TIA Portal Openness) or 'tc' (drivers/tc.ps1, TwinCAT Automation Interface) */
+function runTia(job, kind) {
+  kind = kind || 'tia';
+  if (tiaBusy) return Promise.resolve({ ok: false, error: 'A TIA Portal / TwinCAT job is already running.' });
+  tiaBusy = true;
+  return new Promise((resolve) => {
+    const { spawn } = require('child_process');
+    const jobFile = path.join(app.getPath('temp'), 'pb_' + kind + '_job.json');
+    try { fs.writeFileSync(jobFile, JSON.stringify(job)); fs.writeFileSync(tiaLog(kind), ''); } catch (e) { tiaBusy = false; resolve({ ok: false, error: e.message }); return; }
+    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    let p, last = null, err = '';
+    try { p = spawn(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'drivers', kind + '.ps1'), '-Job', jobFile, '-Out', tiaLog(kind)], { windowsHide: true }); }
+    catch (e) { tiaBusy = false; resolve({ ok: false, error: e.message }); return; }
+    tiaProc = p;
+    const t = setTimeout(() => { try { p.kill(); } catch (e) { /* gone */ } }, 15 * 60000);
+    require('readline').createInterface({ input: p.stdout }).on('line', (line) => {
+      let m; try { m = JSON.parse(line.replace(/^\uFEFF/, '')); } catch (e) { log(kind + ': ' + line); return; }
+      if (m.log) { log(kind + ': ' + m.log); if (win) win.webContents.send('pb:tia-progress', m.log); }
+      if (m.done) last = m;
+    });
+    p.stderr.on('data', (d) => { err = (err + d.toString()).slice(-3000); });
+    p.on('exit', (code) => { clearTimeout(t); tiaBusy = false; tiaProc = null; resolve(last || { ok: false, error: 'PowerShell ended (' + code + '). ' + err.slice(-600) }); });
+    p.on('error', (e) => { clearTimeout(t); tiaBusy = false; resolve({ ok: false, error: e.message }); });
+  });
+}
+ipcMain.handle('pb:tia', (ev, job) => runTia(job || { cmd: 'info' }));
+/* TwinCAT: the page sends the screen spec and the pictures as PNG; the visualization file is made here */
+ipcMain.handle('pb:tc', (ev, job) => {
+  job = job || { cmd: 'info' };
+  if (job.cmd !== 'build') return runTia({ cmd: job.cmd || 'info' }, 'tc');
+  const V = require('./drivers/visu_tc'), spec = job.spec, pool = spec.screen.name + '_Img';
+  const r = V.build(spec, { pool, io: job.io || 'PlantIO', hmi: 'PlantHMI' });
+  const g = V.gvl('PlantHMI', r.hmiVars, 'Plant Builder: HMI buttons of the screens. TRUE while the button is pressed. OR them with the PlantIO inputs in your program.');
+  return runTia({ cmd: 'build', name: spec.screen.name, w: spec.screen.w, h: spec.screen.h, fragment: r.fragment, count: r.count, texts: r.texts, types: V.TYPES,
+    images: r.images.filter((n) => job.png && job.png[n]).map((n) => ({ name: n, png: job.png[n] })), pool, ipo: V.imagePool(pool, r.images.filter((n) => job.png && job.png[n])),
+    gvlName: r.hmiVars.length ? 'PlantHMI' : '', gvlFile: g.file, gvlDecl: g.decl }, 'tc');
+});
+/* CODESYS: the screen is made by a script inside CODESYS (its own visualization scripting). Plant Builder writes the
+   job, the pictures and the script to Documents\Plant Builder\CODESYS; the script runs in the open CODESYS
+   (Tools > Scripting > Execute Script File...), or Plant Builder starts CODESYS with it for a project file. */
+function codesysExe() {
+  const roots = [process.env.ProgramW6432, process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
+  const found = [];
+  for (const r of roots) {
+    let ds = []; try { ds = fs.readdirSync(r).filter((d) => /^CODESYS/i.test(d)); } catch (e) { /* none */ }
+    for (const d of ds) {
+      const exe = path.join(r, d, 'CODESYS', 'Common', 'CODESYS.exe'), prof = path.join(r, d, 'CODESYS', 'Profiles');
+      if (fs.existsSync(exe)) { let ps = []; try { ps = fs.readdirSync(prof).filter((f) => /\.profile\.xml$/i.test(f)).map((f) => f.replace(/\.profile\.xml$/i, '')); } catch (e) { /* none */ } found.push({ exe, profiles: ps.sort() }); }
+    }
+  }
+  return found.sort((a, b) => (a.exe < b.exe ? 1 : -1))[0] || null;
+}
+ipcMain.handle('pb:cds', async (ev, job) => {
+  const V = require('./drivers/visu_tc'), spec = job.spec, pool = spec.screen.name + '_Img';
+  const dir = path.join(outDir(), 'CODESYS'), idir = path.join(dir, 'images');
+  try { fs.mkdirSync(idir, { recursive: true }); } catch (e) { return { ok: false, error: e.message }; }
+  const r = V.plain(spec, { io: job.io || 'PlantIO', hmi: 'PlantHMI' });
+  const g = V.gvl('PlantHMI', r.hmiVars, 'Plant Builder: HMI buttons of the screens. TRUE while the button is pressed. OR them with the PlantIO inputs in your program.');
+  const images = r.images.filter((n) => job.png && job.png[n]);
+  for (const n of images) fs.writeFileSync(path.join(idir, n + '.png'), Buffer.from(job.png[n], 'base64'));
+  const data = { name: spec.screen.name, w: spec.screen.w, h: spec.screen.h, pool, io: job.io || 'PlantIO', elements: r.elements, images: images.map((n) => ({ name: n })),
+    gvlName: r.hmiVars.length ? 'PlantHMI' : '', gvlDecl: g.decl.replace(/\{attribute 'qualified_only'\}\r\n/, "{attribute 'qualified_only'}\r\n") };
+  const script = path.join(dir, 'PlantBuilder_Screen.py');
+  fs.copyFileSync(path.join(__dirname, 'drivers', 'codesys_screen.py'), script);
+  const save = () => fs.writeFileSync(path.join(dir, 'PlantBuilder_job.json'), JSON.stringify(data, null, 1));
+  save();
+  log('codesys: job for ' + data.name + ': ' + r.elements.length + ' elements, ' + images.length + ' pictures in ' + dir);
+  const c = codesysExe();
+  const a = await dialog.showMessageBox(win, { type: 'info', title: 'CODESYS', message: 'The screen "' + data.name + '" is ready for CODESYS',
+    detail: 'In the CODESYS that has your project open:\nTools > Scripting > Execute Script File... and choose\n' + script + '\n\n(The path is on the clipboard.)' + (c ? '\n\nOr Plant Builder starts CODESYS with a project file and builds the screen there.' : ''),
+    buttons: c ? ['OK', 'Start CODESYS with a project...', 'Open folder'] : ['OK', 'Open folder'], defaultId: 0 });
+  require('electron').clipboard.writeText(script);
+  const pick = c ? a.response : (a.response === 1 ? 2 : 0);
+  if (pick === 2) shell.showItemInFolder(script);
+  if (pick === 1) {
+    const f = await dialog.showOpenDialog(win, { title: 'CODESYS project', properties: ['openFile'], filters: [{ name: 'CODESYS project', extensions: ['project'] }] });
+    if (f.canceled || !f.filePaths[0]) return { ok: true, msg: 'Files ready in ' + dir };
+    data.project = f.filePaths[0]; save();
+    const prof = c.profiles[c.profiles.length - 1];
+    const args = (prof ? ['--profile=' + prof] : []).concat(['--runscript=' + script]);
+    log('codesys: start ' + c.exe + ' ' + args.join(' '));
+    try { require('child_process').spawn(c.exe, args, { detached: true, stdio: 'ignore' }).unref(); } catch (e) { return { ok: false, error: e.message }; }
+    return { ok: true, msg: 'CODESYS is starting with ' + path.basename(data.project) + ' and builds the screen "' + data.name + '". Check it there, build, then save.' };
+  }
+  return { ok: true, msg: 'Files ready. Run ' + script + ' in CODESYS (Tools > Scripting > Execute Script File...).' };
+});
+ipcMain.handle('pb:info', () => ({ version: app.getVersion(), electron: process.versions.electron, out: outDir() }));
+
+app.whenReady().then(() => { menu(); createWindow(); });
+app.on('window-all-closed', async () => { await drop(); try { require('./drivers/plcsim').shutdown(); } catch (e) { /* ignore */ } try { require('./drivers/pshelper').shutdown(); } catch (e) { /* ignore */ } app.quit(); });

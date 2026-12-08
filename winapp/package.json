@@ -1,0 +1,19 @@
+{
+  "name": "plant-builder-2d",
+  "productName": "Plant Builder 2D",
+  "version": "0.5.10",
+  "description": "2D plant builder and simulator with HMI export and direct PLC connections",
+  "main": "main.js",
+  "author": "Saman",
+  "license": "GPL-3.0-only",
+  "dependencies": {
+    "ads-client": "^2.2.0",
+    "node-opcua-client": "^2.191.0"
+  },
+  "homepage": "https://github.com/samangs96/plant-builder-2d",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/samangs96/plant-builder-2d.git"
+  },
+  "private": true
+}

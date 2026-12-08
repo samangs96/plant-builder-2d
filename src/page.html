@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plant Builder 2D</title>
+<style>
+:root { --bg:#f3f5f8; --panel:#ffffff; --line:#dde3ea; --ink:#1f2a33; --mut:#62707c; --pri:#1565c0; --pri2:#e8f0fb; --ok:#2e7d32; --warn:#b26a00; --bad:#c62828; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+button, select, input { font: inherit; color: inherit; }
+button { background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: #b9c4cf; }
+button.pri { background: var(--pri); border-color: var(--pri); color: #fff; }
+button.on { background: var(--pri2); border-color: #9cbbe6; color: var(--pri); }
+button:disabled { opacity: .5; cursor: default; }
+select, input[type=number], input[type=text] { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; background: #fff; }
+input[type=number] { width: 84px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand b { font-size: 15px; } .brand span { color: var(--mut); margin-left: 6px; font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 5px 12px; }
+.seg button + button { border-left: 1px solid var(--line); }
+header label { display: inline-flex; align-items: center; gap: 5px; color: var(--mut); font-size: 13px; }
+.sp { flex: 1; }
+main { display: grid; grid-template-columns: 172px 1fr 320px; height: calc(100% - 52px); min-height: 0; }
+#palette { background: var(--panel); border-right: 1px solid var(--line); overflow: auto; padding: 8px; }
+#palette h4 { margin: 10px 2px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
+.pi { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 6px; margin: 2px 0; text-align: left; border-color: transparent; background: transparent; }
+.pi:hover { background: var(--pri2); border-color: #c9dbf3; }
+.pi svg { width: 34px; height: 34px; flex: none; }
+#stage { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#wrap { flex: 1; overflow: auto; min-height: 0; background: #e6eaef; }
+#cv { display: block; touch-action: none; user-select: none; }
+#cv.edit [data-id] { cursor: move; }
+#cv.run [data-btn] { cursor: pointer; }
+#cv.manual [data-id] { cursor: pointer; }
+#bar { display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: var(--panel); border-top: 1px solid var(--line); font-size: 12.5px; color: var(--mut); flex-wrap: wrap; }
+#bar b { color: var(--ink); font-weight: 600; }
+#bar .z button { padding: 2px 8px; }
+#side { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+#tabs { display: flex; border-bottom: 1px solid var(--line); }
+#tabs button { flex: 1; border: 0; border-radius: 0; padding: 9px; background: transparent; color: var(--mut); }
+#tabs button.on { color: var(--pri); box-shadow: inset 0 -2px 0 var(--pri); background: transparent; }
+.pane { flex: 1; overflow: auto; padding: 12px; min-height: 0; }
+.pane h3 { margin: 0 0 2px; font-size: 16px; }
+.mut { color: var(--mut); } .small { font-size: 12.5px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 0; }
+.row > span { color: var(--mut); font-size: 13px; }
+.btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.btns button { padding: 4px 9px; }
+.note { background: #fff8e1; border: 1px solid #f3dfa6; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 8px 0; }
+.note.blue { background: var(--pri2); border-color: #c9dbf3; }
+.conn .row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; margin: 6px 0; }
+.conn .row > span:first-child { white-space: nowrap; }
+.conn .row select, .conn .row input { width: 100%; min-width: 0; box-sizing: border-box; }
+.conn .row > span:last-child { display: flex; gap: 4px; min-width: 0; }
+input.adr { width: 62px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 2px 4px; }
+input.pname { width: 104px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 2px 4px; }
+td.ty { white-space: nowrap; } td.ty .t { font-size: 11px; color: var(--mut); margin-left: 3px; }
+td.mean { min-width: 170px; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { text-align: left; padding: 4px 5px; border-bottom: 1px solid #eef1f4; vertical-align: middle; }
+th { color: var(--mut); font-weight: 600; position: sticky; top: 0; background: #fff; }
+td.tag { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.dir { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 5px; }
+.dir.I { background: #e8f5e9; color: var(--ok); } .dir.Q { background: #fff3e0; color: var(--warn); }
+.val { display: inline-block; min-width: 38px; text-align: center; border-radius: 5px; padding: 1px 6px; font-family: ui-monospace, Consolas, monospace; background: #eceff1; }
+.val.t { background: #c8e6c9; color: #1b5e20; } .val.click { cursor: pointer; outline: 1px dashed #9cbbe6; }
+.val.fclick { cursor: pointer; }
+.banner { flex: none; font-size: 12.5px; line-height: 1.35; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.banner.demo { background: #e3f2fd; color: #0d47a1; }
+.banner.man { background: #fff8e1; color: #6d4c00; }
+.banner.plcok { background: #e8f5e9; color: #1b5e20; }
+.banner.plcwait { background: #ffebee; color: #b71c1c; } .val.forced { background: #ffe0b2; color: #e65100; outline: 2px solid #ff9800; }
+dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(720px, 96vw); max-height: 92vh; }
+dialog .hd { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+dialog .hd b { font-size: 16px; }
+dialog .bd { padding: 14px 18px; overflow: auto; max-height: calc(92vh - 130px); }
+dialog .ft { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.opt { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; margin: 8px 0; }
+.opt input { margin-top: 3px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+#hmi { position: fixed; inset: 0; background: rgba(20, 28, 36, .78); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 20; padding: 12px; }
+#hmi[hidden] { display: none; }
+#hmi .box { background: #fff; border-radius: 12px; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+#hmi .hd { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#hmi .scr { overflow: auto; background: #0f171e; padding: 10px; }
+#hmi svg { display: block; background: #fff; }
+dialog.wide { width: min(1040px, 97vw); }
+.pcgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
+.pcbox { position: relative; height: 300px; border: 1px solid var(--line); border-radius: 9px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #fafbfc; }
+.pcbox canvas, .pcbox img { max-width: 100%; max-height: 100%; display: block; }
+.pcbox.chk { background-color: #fff; background-image: linear-gradient(45deg, #eef1f4 25%, transparent 25%, transparent 75%, #eef1f4 75%), linear-gradient(45deg, #eef1f4 25%, transparent 25%, transparent 75%, #eef1f4 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+#pcSrc { cursor: crosshair; touch-action: none; } #pcOut { cursor: pointer; }
+#pcCrop { position: absolute; border: 2px dashed var(--pri); background: rgba(21, 101, 192, .08); pointer-events: none; }
+.pcdrop { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; color: var(--mut); text-align: center; padding: 20px; }
+.pcdrop[hidden] { display: none; }
+.pcsw { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.pcsw label { width: 30px; height: 24px; border-radius: 6px; border: 1px solid #90a4ae; cursor: pointer; position: relative; }
+.pcsw input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.row input[type=range] { width: 140px; }
+#copywrap textarea { width: 100%; height: 160px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; height: auto; }
+  #palette { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  #palette h4 { display: none; } .pi { width: auto; flex: none; } .pi span { display: none; }
+  #side { border-left: 0; border-top: 1px solid var(--line); min-height: 50vh; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>Plant Builder 2D</b><span>v0.5.10</span></div>
+  <div class="seg" id="modeSeg"><button data-mode="edit" title="Build and change the plant">Edit</button><button data-mode="run" title="Run the simulation (Space)">Run</button><button data-mode="pause" title="Freeze the simulation (Space)">Pause</button></div>
+  <button id="bReset" title="Remove all products and restart">Reset</button>
+  <label>Logic <select id="selLogic">
+    <option value="local">Built-in (demo)</option><option value="manual">Manual (by hand)</option><option value="plc">PLC (your program)</option></select></label>
+  <label>Speed <select id="selSpeed"><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select></label>
+  <label>Plant <select id="selPreset"></select></label>
+  <span class="sp"></span>
+  <button id="bTags" title="Show tag names on the plant">Tags</button>
+  <button id="bSave">Save</button>
+  <button id="bOpen">Open</button>
+  <button id="bExport" class="pri">Export to HMI</button>
+</header>
+<main>
+  <aside id="palette"></aside>
+  <section id="stage" style="position:relative">
+    <div id="modeBanner" class="banner" style="display:none"></div>
+    <div id="wrap"><svg id="cv" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <div id="bar">
+      <span class="z"><button id="zOut">−</button> <button id="zFit">Fit</button> <button id="zIn">+</button></span>
+      <span id="st"></span>
+    </div>
+  </section>
+  <aside id="side">
+    <div id="tabs"><button data-tab="props" class="on">Properties</button><button data-tab="io">I/O</button><button data-tab="help">Help</button></div>
+    <div class="pane" id="p-props"></div>
+    <div class="pane" id="p-io" hidden></div>
+    <div class="pane" id="p-help" hidden></div>
+  </aside>
+</main>
+
+<dialog id="dlgExport">
+  <div class="hd"><b>Export to HMI and PLC</b><button id="xClose">Close</button></div>
+  <div class="bd">
+    <p class="small mut" style="margin-top:0">One ZIP with the graphics, tags and scripts for this plant. The same motion you see here, driven by the PLC run and command bits.</p>
+    <label class="opt"><input type="checkbox" id="xU" checked><div><b>WinCC Unified</b> (PC and Unified Comfort Panels)<br><span class="small mut">Custom Web Control with the whole animated plant, plus SVG graphics, graphic lists and a JavaScript for native screen objects.</span></div></label>
+    <label class="opt"><input type="checkbox" id="xC" checked><div><b>WinCC Comfort, Advanced and Professional</b> (TIA Portal)<br><span class="small mut">PNG graphics, graphic lists, object table with movement animations. The motion runs either in one VBScript with internal tags, or in a PLC block (no HMI script, also for Basic panels).</span></div></label>
+    <label class="opt"><input type="checkbox" id="xP" checked><div><b>PLC kit</b> (S7-1200/1500)<br><span class="small mut">PlantIO data block, starter program in SCL, OPC UA mapping for the bridge, signal list.</span></div></label>
+    <div class="grid2">
+      <div class="row"><span>HMI screen size</span><select id="xRes">
+        <option value="800x480">800 × 480 (7")</option><option value="1024x600">1024 × 600 (9")</option><option value="1280x800" selected>1280 × 800 (12/15")</option>
+        <option value="1366x768">1366 × 768</option><option value="1920x1080">1920 × 1080 (PC)</option></select></div>
+      <div class="row"><span>Product spacing (px)</span><input type="number" id="xPitch" min="16" max="200" step="1"></div>
+      <div class="row"><span>Comfort tick (ms)</span><select id="xTick"><option>100</option><option selected>200</option><option>500</option></select></div>
+      <div class="row"><span>Unified cycle</span><select id="xCyc"><option value="100">T100ms</option><option value="250" selected>T250ms</option><option value="500">T500ms</option></select></div>
+      <label class="row"><span>Animate conveyor belts</span><input type="checkbox" id="xBelt" checked></label>
+      <label class="row"><span>Tag names in background</span><input type="checkbox" id="xLbl" checked></label>
+    </div>
+    <div class="note">Experimental. The files follow the Siemens documentation but were not imported into TIA Portal yet. Each folder has a README with the steps. <b>Preview HMI</b> runs the exported script against this plant, so you can see the result first.</div>
+    <div id="xMsg" class="small"></div>
+  </div>
+  <div class="ft"><button id="xPrev">Preview HMI</button><button id="xGo" class="pri">Download ZIP</button></div>
+</dialog>
+
+<div id="hmi" hidden>
+  <div class="box">
+    <div class="hd"><b>HMI preview</b><span class="small mut" id="hmiInfo"></span><span class="sp" style="flex:1"></span>
+      <div class="seg" id="hmiFlav"><button data-f="unified" class="on">Unified script</button><button data-f="classic">Comfort VBScript logic</button></div>
+      <button id="hmiClose">Close</button></div>
+    <div class="scr"><svg id="hmiSvg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  </div>
+</div>
+<div id="copywrap" hidden><textarea id="copybox"></textarea></div>
+<input type="file" id="fileOpen" accept=".json,application/json" hidden>
+<input type="file" id="pcFile" accept="image/*" hidden>
+<dialog id="dlgPic" class="wide">
+  <div class="hd"><b>Photo to HMI graphic</b><span class="small mut" style="flex:1;margin-left:12px">Offline. Works best with one machine in front of a plain background.</span><button id="pcClose">Close</button></div>
+  <div class="bd">
+    <div class="pcgrid">
+      <div><div class="small mut">Photo. Drag a frame around the machine (optional).</div>
+        <div class="pcbox" id="pcSrcBox"><canvas id="pcSrc" width="1" height="1"></canvas><div id="pcCrop" hidden></div>
+          <div class="pcdrop" id="pcDrop"><div>Drop a photo here, or paste it (Ctrl+V)</div><button id="pcLoad" class="pri">Choose photo…</button></div></div></div>
+      <div><div class="small mut">HMI graphic. Click a part to remove it.</div>
+        <div class="pcbox chk"><img id="pcOut" alt=""></div></div>
+    </div>
+    <div class="grid2">
+      <div class="row"><span>Name</span><input type="text" id="pcName" value="Machine" maxlength="40"></div>
+      <div class="row"><span>Look</span><select id="pcStyle"><option value="hmi">HMI grey (painted parts keep color)</option><option value="flat">Flat, original colors</option><option value="mono">One color</option><option value="line">Line drawing</option></select></div>
+      <div class="row"><span>Background</span><select id="pcBg"><option value="auto">Remove (from the edges)</option><option value="none">Keep</option></select></div>
+      <div class="row"><span>Accent color</span><span><input type="checkbox" id="pcAccOn" title="Use this color for the painted parts"> <input type="color" id="pcAcc" value="#1976d2"></span></div>
+      <div class="row"><span>Background tolerance</span><input type="range" id="pcTol" min="5" max="90" step="1" value="30"></div>
+      <div class="row"><span>Colors</span><input type="range" id="pcColors" min="2" max="12" step="1" value="6"></div>
+      <div class="row"><span>Simplify</span><input type="range" id="pcDetail" min="0" max="4" step="1" value="2"></div>
+      <div class="row"><span>Smooth</span><input type="range" id="pcSmooth" min="0" max="3" step="1" value="1"></div>
+      <div class="row"><span>Outline</span><input type="range" id="pcOutline" min="0" max="5" step="0.5" value="2"></div>
+      <div class="row"><span>Inner lines</span><input type="range" id="pcLines" min="0" max="3" step="0.25" value="0.75"></div>
+      <div class="row"><span>Resolution</span><select id="pcSize"><option value="240">Low (fast)</option><option value="320" selected>Normal</option><option value="480">High</option><option value="640">Very high (slow)</option></select></div>
+      <div class="row"><span>PNG width (px)</span><input type="number" id="pcPngW" min="16" max="4000" step="1" value="256"></div>
+    </div>
+    <div class="pcsw" id="pcSw"></div>
+    <div class="small mut" id="pcMsg"></div>
+  </div>
+  <div class="ft"><button id="pcUndo">Undo remove</button><button id="pcReset">Reset frame</button><button id="pcSvg">Save SVG</button><button id="pcPng">Save PNG</button><button id="pcZip">Save all formats (ZIP)</button><button id="pcAdd" class="pri">Add to plant</button></div>
+</dialog>
+
+<script id="mod-core">/*@@core@@*/</script>
+<script id="mod-tracer">/*@@tracer@@*/</script>
+<script id="mod-picture">/*@@picture@@*/</script>
+<script id="mod-art">/*@@art@@*/</script>
+<script id="mod-render">/*@@render@@*/</script>
+<script id="mod-presets">/*@@presets@@*/</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script id="mod-hmi">/*@@hmi@@*/</script>
+<script id="mod-app">/*@@app@@*/</script>
+</body>
+</html>
