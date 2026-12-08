@@ -1,6 +1,13 @@
 'use strict';
 /* text format of a value field: REAL with 2 decimals, WORD / DWORD unsigned */
 const numFmt = (t) => (t === 'Real' ? '%.2f' : t === 'Word' || t === 'DWord' ? '%u' : '%d');
+/* the WinCC output format of the item ("{F2} kg") as a printf format ("%.2f kg") */
+const itemFmt = (it) => {
+  const m = /^\{(?:F(\d)|I)\}\s*(.*)$/.exec((it.p && it.p.OutputFormat) || '');
+  if (!m) return numFmt(it.vt);
+  const base = it.vt === 'Real' ? '%.' + (m[1] || '0') + 'f' : numFmt(it.vt), unit = it.scripts ? '' : m[2].replace(/%/g, '%%');
+  return base + (unit ? ' ' + unit : '');
+};
 /* Builds the element list of a TwinCAT 3 PLC visualization (.TcVIS) from Plant Builder's screen spec
    (PBHMI.tiaSpec). The element templates are default elements as TwinCAT XAE saves them (VisuElems 4.8,
    taken from the MIT-licensed TwinCAT.OpenFramework samples, see visu/NOTICE.txt). Properties are keyed by
@@ -96,8 +103,8 @@ function build(spec, opt) {
     else if (it.t === 'Text') b.rect(p.Left, p.Top, p.Width, p.Height, { fill: '#eef1f4', frame: '#eef1f4', text: it.text, color: p.ForeColor, size: p['Font.Size'], align: 'LEFT' });
     else if (it.t === 'GraphicView') { const img = (spec.graphics || []).find((g) => g.name === p.Graphic); if (img) { images.push(img.name); b.image(p.Left, p.Top, p.Width, p.Height, opt.pool + '.' + img.name); } }
     else if (it.t === 'Button' && it.tap) { b.button(p.Left, p.Top, p.Width, p.Height, it.text, v(it.tap)); if (hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
-    else if (it.t === 'Circle' && it.lamp) b.rect(p.CenterX - p.Radius, p.CenterY - p.Radius, 2 * p.Radius, 2 * p.Radius, { shape: 'VISU_ST_CIRCLE', fill: '#90a4ae', onFill: it.lamp.on, frame: '#263238', toggle: v(it.lamp.tag) });
-    else if (it.t === 'IOField' && it.value) b.rect(p.Left, p.Top, p.Width, p.Height, { fill: '#ffffff', frame: '#90a4ae', text: numFmt(it.vt), textVar: v(it.value), size: p['Font.Size'] || 10 });
+    else if (it.t === 'Circle' && it.lamp) b.rect(p.CenterX - p.Radius, p.CenterY - p.Radius, 2 * p.Radius, 2 * p.Radius, { shape: 'VISU_ST_CIRCLE', fill: p.BackColor || '#90a4ae', onFill: it.lamp.on, frame: '#263238', toggle: v(it.lamp.tag) });
+    else if (it.t === 'IOField' && it.value) b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value), size: p['Font.Size'] || 10 });
   }
   return { fragment: b.els.join('\n'), count: b.n, texts: b.texts, images, hmiVars };
 }
@@ -114,8 +121,8 @@ function plain(spec, opt) {
     else if (it.t === 'Text') out.push(Object.assign({ kind: 'rect', transparent: true, fill: '#eef1f4', text: it.text, color: p.ForeColor || '#37474f', size: p['Font.Size'], align: 'LEFT' }, box));
     else if (it.t === 'GraphicView') { const g = (spec.graphics || []).find((x) => x.name === p.Graphic); if (g) { images.push(g.name); out.push(Object.assign({ kind: 'image', image: g.name }, box)); } }
     else if (it.t === 'Button' && it.tap) { out.push(Object.assign({ kind: 'button', text: it.text, tap: v(it.tap) }, box)); if (hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
-    else if (it.t === 'Circle' && it.lamp) out.push({ kind: 'circle', x: R(p.CenterX - p.Radius), y: R(p.CenterY - p.Radius), w: 2 * p.Radius, h: 2 * p.Radius, fill: '#90a4ae', frame: '#263238', onFill: it.lamp.on, toggle: v(it.lamp.tag) });
-    else if (it.t === 'IOField' && it.value) out.push(Object.assign({ kind: 'rect', fill: '#ffffff', frame: '#90a4ae', text: numFmt(it.vt), textVar: v(it.value), size: p['Font.Size'] || 10 }, box));
+    else if (it.t === 'Circle' && it.lamp) out.push({ kind: 'circle', x: R(p.CenterX - p.Radius), y: R(p.CenterY - p.Radius), w: 2 * p.Radius, h: 2 * p.Radius, fill: p.BackColor || '#90a4ae', frame: '#263238', onFill: it.lamp.on, toggle: v(it.lamp.tag) });
+    else if (it.t === 'IOField' && it.value) out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value), size: p['Font.Size'] || 10 }, box));
   }
   return { elements: out, images, hmiVars };
 }

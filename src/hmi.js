@@ -1190,6 +1190,36 @@ function tiaSpec(scene, W, H) {
   const text = (name, x, y, w, h, str, color, size) => items.push({ t: 'Text', name: uniq(name), p: { Left: R(x), Top: R(y), Width: Math.max(8, R(w)), Height: Math.max(8, R(h)), ForeColor: color || '#37474f', 'Font.Size': size || 11 }, text: str });
   const doc = (inner, vb, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${R(w)}" height="${R(h)}" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.w)} ${f(vb.h)}">${inner}</svg>`;
   items.push({ t: 'Rectangle', name: uniq('PB_Back'), p: { Left: 0, Top: 0, Width: W, Height: H, BackColor: '#eef1f4', BorderWidth: 0 } });
+  /* every element's area on the screen, so indicator blocks do not land on other machines */
+  const area = {};
+  for (const el of scene.els) { const b = box[el.id]; if (!b) continue; const [x, y] = S(b.x, b.y); area[el.id] = { x, y, w: b.w * k, h: b.h * k }; }
+  const placed = [];
+  const hit = (r, own) => Object.keys(area).some((id) => id !== own && inter(r, area[id])) || placed.some((q) => inter(r, q));
+  const inter = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  /* how a numeric signal is shown: decimals and unit */
+  const numFmt = (el, s) => {
+    const real = s.t === 'Real', eng = el.fmt === 'real' || el.fmt === 'eng';
+    let unit = '', dec = real ? 2 : 0;
+    if (el.type === 'display') { unit = el.unit || ''; dec = +el.dec > 0 ? Math.min(6, +el.dec) : real ? 2 : 0; }
+    else if (el.type === 'tx' && eng) unit = PB.txUnit ? PB.txUnit(el, A.att[el.id] && A.att[el.id].tgt) : '';
+    else if (el.type === 'scale' && s.n === 'W' && eng) unit = 'g';
+    else if (el.type === 'pot' && eng) unit = el.unit || '%';
+    else if (el.type === 'tank' && eng) unit = '%';
+    if (real && el.type !== 'display') dec = 1;
+    /* WinCC Unified formats: {I} whole number, {F2} two decimals; the unit follows as plain text */
+    return (real || dec > 0 ? '{F' + dec + '}' : '{I}') + (unit ? ' ' + unit.replace(/[{}]/g, '') : '');
+  };
+  /* where the machine shows its own number (the dark readout), in plant coordinates */
+  const face = (el) => {
+    if (el.rot) return null;
+    if (el.type === 'display' && (!el.style || el.style === 'digits')) return { x: el.x - 38, y: el.y - 12, w: 76, h: 22 };
+    if (el.type === 'tx') return { x: el.x + 16, y: el.y - 9, w: 56, h: 18 };
+    return null;
+  };
+  /* a Bool lamp: Tag dynamization of the color (value 0 / 1 -> color), with a script as fallback */
+  const lampItem = (name, cx, cy, r, tag, on, off, tip) => items.push({ t: 'Circle', name: uniq(name), p: { CenterX: R(cx), CenterY: R(cy), Radius: Math.max(3, R(r)), BackColor: off, BorderColor: '#263238', BorderWidth: 1 },
+    maps: [{ prop: 'BackColor', tag, entries: [{ from: 0, to: 0, v: off }, { from: 1, to: 1, v: on }] }],
+    fallback: [{ prop: 'BackColor', code: bool(tag, '0xFF' + on.slice(1).toUpperCase(), '0xFF' + off.slice(1).toUpperCase()), cycle: 'T250ms' }], tip, lamp: { tag, on } });
   const occupied = [];
   for (const el of scene.els) {
     if (el.type === 'text') { const [x, y] = S(el.x, el.y - (el.size || 18)); text('PB_' + el.id, x, y, Math.max(40, String(el.text || '').length * (el.size || 18) * 0.6 * k), Math.max(14, (el.size || 18) * 1.4 * k), el.text || '', '#37474f', Math.max(9, R((el.size || 18) * k))); continue; }
@@ -1202,6 +1232,24 @@ function tiaSpec(scene, W, H) {
     occupied.push({ x, y, w, h });
     const es = sigs.filter((s) => s.el === el);
     if (es.length) text('PB_' + id + '_Name', x, Math.max(0, y - 13), Math.max(30, w), 13, id, '#546e7a', 10);
+    /* a pilot lamp lights in its own color */
+    const lt = LAMP_TAG(el), ls = lt && sigs.find((s) => s.tag === lt);
+    if (el.type === 'lamp' && ls && !el.rot) { const [cx, cy] = S(el.x, el.y); lampItem('PB_' + id + '_Lens', cx, cy, 9.5 * k, hmiTag(ls), PB.LAMPC[el.color] || '#00e676', '#cfd8dc', ls.desc); }
+    /* the number on the machine's own readout */
+    const fc = face(el), fs = fc && es.find((s) => s.t !== 'Bool' && (el.type !== 'display' || s.n === 'Val'));
+    let src = null;
+    if (el.type === 'display' && el.src) src = sigs.find((s) => s.tag === el.src);
+    const onFace = fc && (fs || src) ? (fs || src) : null;
+    if (onFace) {
+      const [fx, fy] = S(fc.x, fc.y), tag = hmiTag(onFace);
+      const lin = el.type === 'display' && !(+el.x0 === +el.y0 && +el.x1 === +el.y1);
+      const it = { t: 'IOField', name: uniq('PB_' + id + '_' + (fs ? fs.n : 'Src') + '_V'), p: { Left: R(fx + 2), Top: R(fy + 2), Width: Math.max(20, R(fc.w * k - 4)), Height: Math.max(12, R(fc.h * k - 4)), IOFieldType: 'Output', 'Font.Size': Math.max(9, Math.min(20, R(fc.h * k * 0.6))), BackColor: '#0b1d14', ForeColor: '#69f0ae', BorderWidth: 0, OutputFormat: numFmt(el, onFace) }, value: tag, vt: onFace.t };
+      if (lin) {
+        const sc = (+el.y1 - +el.y0) / ((+el.x1 - +el.x0) || 1), of = +el.y0 - sc * +el.x0;
+        it.scripts = [{ prop: 'ProcessValue', code: `// ${tag} scaled ${el.x0}..${el.x1} -> ${el.y0}..${el.y1}\nreturn Tags(${JSON.stringify(tag)}).Read() * ${sc} + ${of};`, cycle: 'T250ms' }];
+      } else it.tags = [{ prop: 'ProcessValue', tag }];
+      items.push(it);
+    }
     /* operator inputs: real buttons with set / reset bits HMI_<name> */
     const btn = es.filter((s) => s.d === 'I' && s.t === 'Bool' && (el.type === 'panel' || el.type === 'button' || el.type === 'estop'));
     let by = y + h + 2;
@@ -1215,23 +1263,36 @@ function tiaSpec(scene, W, H) {
         items.push({ t: 'Button', name: uniq('PB_' + id + '_' + s.n), text: label, tap: hb, nc, p: { Left: R(x + j * (bw + 4)), Top: R(by), Width: R(bw), Height: bh, BackColor: c, ForeColor: '#ffffff' },
           events: [{ ev: 'Down', code: `Tags(${JSON.stringify(hb)}).Write(${nc ? 'false' : 'true'});` }, { ev: 'Up', code: `Tags(${JSON.stringify(hb)}).Write(${nc ? 'true' : 'false'});` }] });
       });
+      placed.push({ x, y: by, w: btn.length * (bw + 4), h: bh });
       by += 34;
     }
-    /* one indicator per signal: Q = command (green), I = feedback / sensor (yellow); Int = value field */
-    const ind = es.filter((s) => btn.indexOf(s) < 0);
-    /* below the picture; sensors that sit on a conveyor show theirs above it; more columns when the rows would leave the screen */
-    const colW = 74, rowH = 15, above = el.type === 'pe' || el.type === 'prox';
-    if (above) by = Math.max(0, y - 13 - rowH * ind.length);
-    const maxRows = Math.max(1, Math.floor((H - by) / rowH));
-    const cols = Math.max(Math.floor(Math.max(w, colW) / colW), Math.ceil(ind.length / maxRows), 1);
+    /* one indicator per signal: Q = command (green), I = feedback / sensor (yellow); numbers = value field with its name */
+    const ind = es.filter((s) => btn.indexOf(s) < 0 && s !== onFace && !(ls && s === ls));
+    if (!ind.length) continue;
+    const colW = 86, rowH = 15;
+    const rows0 = Math.max(1, Math.floor((H - 4) / rowH));
+    const base = Math.max(Math.floor(Math.max(w, colW) / colW), Math.ceil(ind.length / rows0), 1);
+    const above = el.type === 'pe' || el.type === 'prox';
+    const cand = (c) => {
+      const bw = c * colW, bh = Math.ceil(ind.length / c) * rowH, out = [];
+      const at = (bx, byy) => out.push({ x: Math.max(0, Math.min(W - bw, bx)), y: Math.max(0, Math.min(H - bh, byy)), w: bw, h: bh, c });
+      if (above) at(x, y - 13 - bh);
+      at(x, by); at(x, y - 13 - bh); at(x + w + 4, y); at(x - bw - 4, y); at(x + w + 4, y + h - bh); at(x - bw - 4, y + h - bh);
+      return out;
+    };
+    let pos = null;
+    for (let c = base; c <= Math.max(base, 3) && !pos; c++) pos = cand(c).find((r) => !hit(r, id)) || null;
+    if (!pos) pos = cand(base)[0];
+    const cols = pos.c;
+    placed.push({ x: pos.x, y: pos.y, w: pos.w, h: pos.h });
     ind.forEach((s, j) => {
-      const cx = Math.min(W - colW, x + (j % cols) * colW), cy = by + Math.floor(j / cols) * rowH, tag = hmiTag(s);
+      const cx = pos.x + (j % cols) * colW, cy = pos.y + Math.floor(j / cols) * rowH, tag = hmiTag(s);
       if (s.t === 'Bool') {
-        items.push({ t: 'Circle', name: uniq('PB_' + id + '_' + s.n + '_L'), p: { CenterX: R(cx + 6), CenterY: R(cy + 7), Radius: 5, BackColor: '#90a4ae', BorderColor: '#263238', BorderWidth: 1 },
-          scripts: [{ prop: 'BackColor', code: bool(tag, s.d === 'Q' ? '0xFF43A047' : '0xFFFDD835', '0xFF90A4AE'), cycle: 'T250ms' }], tip: s.desc, lamp: { tag, on: s.d === 'Q' ? '#43a047' : '#fdd835' } });
+        lampItem('PB_' + id + '_' + s.n + '_L', cx + 6, cy + 7, 5, tag, s.d === 'Q' ? '#43a047' : '#fdd835', '#90a4ae', s.desc);
         text('PB_' + id + '_' + s.n + '_T', cx + 13, cy, colW - 14, rowH, s.n, '#37474f', 10);
       } else {
-        items.push({ t: 'IOField', name: uniq('PB_' + id + '_' + s.n + '_V'), p: { Left: R(cx), Top: R(cy), Width: colW - 4, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10 }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: s.t });
+        text('PB_' + id + '_' + s.n + '_T', cx, cy, 30, rowH, s.n, '#37474f', 10);
+        items.push({ t: 'IOField', name: uniq('PB_' + id + '_' + s.n + '_V'), p: { Left: R(cx + 30), Top: R(cy), Width: colW - 34, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: numFmt(el, s) }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: s.t, tip: s.desc });
       }
     });
   }

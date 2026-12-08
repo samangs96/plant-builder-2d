@@ -183,6 +183,19 @@ try {
       $mi = $comp.GetType().GetMethods() | Where-Object { $_.Name -eq 'Create' -and $_.IsGenericMethodDefinition -and $_.GetParameters().Count -eq 1 } | Select-Object -First 1
       return $mi.MakeGenericMethod($t).Invoke($comp, @($arg))
     }
+    function Gen0($comp, [type]$t) {
+      $mi = $comp.GetType().GetMethods() | Where-Object { $_.Name -eq 'Create' -and $_.IsGenericMethodDefinition -and $_.GetParameters().Count -eq 0 } | Select-Object -First 1
+      return $mi.MakeGenericMethod($t).Invoke($comp, @())
+    }
+    $global:tuCache = @{}
+    function TU([string]$n) {
+      if ($global:tuCache.ContainsKey($n)) { return $global:tuCache[$n] }
+      foreach ($a in [AppDomain]::CurrentDomain.GetAssemblies()) {
+        if ($a.GetName().Name -notlike 'Siemens.Engineering*') { continue }
+        try { $x = $a.GetExportedTypes() | Where-Object { $_.Name -eq $n -and $_.Namespace -like 'Siemens.Engineering.HmiUnified.UI.Dynamization*' } | Select-Object -First 1; if ($x) { $global:tuCache[$n] = $x; return $x } } catch {}
+      }
+      throw ('type ' + $n + ' not found')
+    }
     function SetP($obj, [string]$name, $val) {
       if ($name.Contains('.')) { $parts = $name.Split('.'); $sub = $obj; for ($q = 0; $q -lt $parts.Count - 1; $q++) { try { $sub = $sub.GetType().GetProperty($parts[$q]).GetValue($sub, $null) } catch { $sub = $null }; if (-not $sub) { Warn ($obj.Name + ': no ' + $name); return } }; SetP $sub $parts[-1] $val; return }
       $pi = $obj.GetType().GetProperty($name)
@@ -202,7 +215,7 @@ try {
     }
 
     # PLC tags: only missing names are added, in the table "PlantBuilder"
-    $made = @{ plc = 0; hmi = 0; items = 0; clash = 0 }
+    $made = @{ plc = 0; hmi = 0; items = 0; clash = 0; maps = 0 }
     # an address as area + byte range + bit (-1 = whole word / double word), so %ID68 also clashes with %IW70 or %I71.3
     function Span([string]$a) {
       if ($a -match '^%([IQM])(\d+)\.([0-7])$') { return @($matches[1], [int]$matches[2], [int]$matches[2], [int]$matches[3]) }
@@ -301,6 +314,40 @@ try {
           } catch { Note ('  syntax check ' + $it.name + ': ' + $_.Exception.Message) }
         } catch { Warn ($it.name + ' script ' + $sc.prop + ': ' + $_.Exception.InnerException.Message + ' ' + $_.Exception.Message) }
       }
+      # lamps: Tag dynamization of the color, value 0 / 1 -> color (visible and editable in TIA Portal); a script if that fails
+      foreach ($mp in @($it.maps)) {
+        if (-not $mp) { continue }
+        $fresh = $false; $d = $null
+        try {
+          $tTag = T 'Siemens.Engineering.HmiUnified.UI.Dynamization.TagDynamization'
+          $d = $o.Dynamizations.Find($mp.prop)
+          # a color script from an older Plant Builder screen is replaced by the tag color (only on Plant Builder's own PB_ objects)
+          if ($d -and $d.GetType() -eq $tScript -and $it.name -like 'PB_*') { try { $d.Delete(); $d = $null } catch { Note ('  ' + $it.name + ': old color script stays: ' + $_.Exception.Message) } }
+          if ($d -and $d.GetType() -ne $tTag) { Note ('  ' + $it.name + '.' + $mp.prop + ' keeps its ' + $d.GetType().Name); continue }
+          if (-not $d) { $d = Gen $o.Dynamizations $tTag $mp.prop; $fresh = $true }
+          $d.Tag = $mp.tag
+          $cv = $d.ValueConverter
+          try { if ($cv.IsFormulaSelected) { $cv.IsFormulaSelected = $false } } catch {}
+          $tbl = $cv.MappingTable
+          if (@($tbl.Entries).Count -eq 0) {
+            $tbl.ConditionType = [Enum]::Parse((TU 'ConditionType'), 'Range')
+            $tRange = TU 'MappingTableEntryRange'
+            foreach ($en in $mp.entries) {
+              $e = Gen0 $tbl.Entries $tRange
+              $e.From = [int]$en.from; $e.To = [int]$en.to; $e.Value = Col ([string]$en.v)
+            }
+          }
+          $made.maps++
+        } catch {
+          $why = $_.Exception.Message; if ($_.Exception.InnerException) { $why = $_.Exception.InnerException.Message + ' ' + $why }
+          Note ('  tag color ' + $it.name + ': ' + $why + ' -> script')
+          if ($fresh -and $d) { try { $d.Delete() } catch {} }
+          foreach ($sc in @($it.fallback)) {
+            if (-not $sc) { continue }
+            try { $d2 = $o.Dynamizations.Find($sc.prop); if (-not $d2) { $d2 = Gen $o.Dynamizations $tScript $sc.prop }; $d2.ScriptCode = $sc.code; $tr = $d2.Trigger; $tr.Type = [Enum]::Parse($tTrig, $sc.cycle); try { $d2.Trigger = $tr } catch {} } catch { Warn ($it.name + ' color script: ' + $_.Exception.Message) }
+          }
+        }
+      }
       foreach ($tb in @($it.tags)) {
         if (-not $tb) { continue }
         try {
@@ -315,7 +362,7 @@ try {
       }
     }
     try { $v = ($scr.Validate() | Out-String).Trim(); if ($v) { Note ('validate screen: ' + $v) } } catch { Note ('validate: ' + $_.Exception.Message) }
-    Log ('Screen objects: ' + $made.items + ' of ' + @($spec.items).Count + ', problems: ' + $global:pbErrors)
+    Log ('Screen objects: ' + $made.items + ' of ' + @($spec.items).Count + ', lamps with tag colors: ' + $made.maps + ', problems: ' + $global:pbErrors)
     $tia.Dispose()
     Done $true ('Screen "' + $name + '" ' + $(if ($upd) { 'updated' } else { 'built' }) + ': ' + $made.items + ' objects, ' + $made.hmi + ' HMI tags and ' + $made.plc + ' PLC tags added' + $(if ($global:pbErrors) { ', ' + $global:pbErrors + ' problems (see the log)' } else { '' }) + $(if ($made.clash) { '. ' + $made.clash + ' PLC addresses are also used by other tags: change them in the table PlantBuilder' } else { '' }) + '. Not saved: check it, then save the project in TIA Portal.')
   }

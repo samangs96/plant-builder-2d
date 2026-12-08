@@ -16,4 +16,9 @@
   value to test it. Forced outputs win over the PLC, like a force table.
 - Many smaller fixes.
 
+- WinCC Unified screen from TIA Portal: lamps are tied to their tag (Tag dynamization of the color,
+  value 0/1 -> color, visible in TIA Portal) instead of a script; values have a name, an output
+  format ({I} or {F2}) and a unit; number displays and transmitters show their value on their own
+  readout; indicator groups no longer land on other machines. A rebuild upgrades older screens.
+
 Earlier versions (v0.2 to v0.5.9) were private test builds.
