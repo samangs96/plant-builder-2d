@@ -127,8 +127,14 @@ const CAT = {
   pic:    { name: 'Picture', pre: 'PIC', kind: 'free', def: { w: 160, pic: null, photo: '', popt: null } },
 };
 
+/* Signals the user turned off on an element (not wired): el.off = { Name: fixed value }.
+   An unused input is left out of the PLC. An unused output is left out too, and the part acts as if it were
+   always at the fixed value (0 by default, 1 = always on). An unused Stop means the machine has no stopper. */
+const isOff = (el, n) => !!(el && el.off && Object.prototype.hasOwnProperty.call(el.off, n));
+const stopOn = (el) => el.stopper !== false && !isOff(el, 'Stop');
 /* I = input of the PLC (sensor, plant -> PLC). Q = output of the PLC (actuator, PLC -> plant). */
-function sigs(el) {
+function sigs(el) { return sigsAll(el).filter((x) => !x.off); }
+function sigsAll(el) {
   const t = el.type, s = [];
   const q = (n, desc) => s.push({ n, d: 'Q', t: 'Bool', desc });
   const i = (n, desc, ty) => s.push({ n, d: 'I', t: ty || 'Bool', desc });
@@ -214,6 +220,7 @@ function sigs(el) {
   else if (t === 'tank') { i('Lvl', 'Level, 0..27648 = 0..100 %', 'Int'); i('LSH', 'Level switch high, 1 at >= 90 %'); i('LSL', 'Level switch low, 1 at <= 10 %'); if (el.heat) q('Heat', 'Heater on'); }
   else if (t === 'valve') { q('Open', 'Open command'); i('ZSO', 'Open limit switch'); i('ZSC', 'Closed limit switch'); }
   else if (t === 'pump') { q('Run', 'Run command'); i('FB', 'Running feedback'); }
+  for (const x of s) x.off = isOff(el, x.n);
   return s;
 }
 function allSignals(scene) {
@@ -288,7 +295,7 @@ function analyze(scene) {
     if (k === 'start') { if (!best.L.src) best.L.src = e; }
     else if (k === 'end') { if (!best.L.sink) best.L.sink = e; }
     else if (SENS[e.type]) best.L.pes.push(e);
-    else { best.L.stations.push(e); const d = stDef(e); if (d && d.kind !== 'push' && e.stopper !== false) best.L.stoppers.push(e); }
+    else { best.L.stations.push(e); const d = stDef(e); if (d && d.kind !== 'push' && stopOn(e)) best.L.stoppers.push(e); }
   }
   for (const e of scene.els) {
     if (e.type !== 'robot') continue;
@@ -308,7 +315,7 @@ function analyze(scene) {
     s = clamp(s, 0, to.p.len);
     const pt = to.p.at(s);
     att[e.id] = { lane: to, s, x: pt.x, y: pt.y, h: pt.h, bw: to.el.bw, robot: true, from, ps: from ? from.p.len : 0 };
-    if (e.mode === 'palletize' || e.mode === 'assemble') to.stoppers.push(e);
+    if ((e.mode === 'palletize' || e.mode === 'assemble') && !isOff(e, 'Stop')) to.stoppers.push(e);
   }
   /* a distance sensor that is not on a conveyor can sit on top of a tank and measure its level */
   for (const e of scene.els) {
@@ -391,6 +398,9 @@ class Sim {
       else I[s.tag] = s.tag in this.I ? this.I[s.tag] : (s.t === 'Bool' ? false : 0);
     }
     this.Q = Q; this.I = I;
+    /* outputs the user did not wire: fixed value */
+    this.fixQ = [];
+    for (const e of this.scene.els) for (const x of sigsAll(e)) if (x.off && x.d === 'Q' && x.n !== 'Stop') this.fixQ.push({ tag: e.id + '_' + x.n, v: coerce(x.t, e.off[x.n]) });
     const es = {};
     for (const e of this.scene.els) {
       es[e.id] = Object.assign({
@@ -441,19 +451,22 @@ class Sim {
     this.t += dt;
     if (this.mode === 'local') this.logic(dt);
     const Q = this.Q, es = this.es;
+    for (const f of this.fixQ || []) Q[f.tag] = f.v;
+    /* forced outputs win over the program, like a force table */
+    for (const t in this.force) if (t in Q) Q[t] = this.force[t];
     for (const L of this.lanes) { L.run = !!Q[L.id + '_Run']; if (L.run) { es[L.id].off += L.el.speed * dt; if (L.el.enc) es[L.id].enc = (es[L.id].enc || 0) + L.el.speed * dt * MM * (L.el.ppmm || 1); } }
     for (const m of this.mfree) this.machineMove(m, stDef(m), es[m.id], dt);
     for (const r of this.rigs) this.rigMove(r, es[r.id], dt);
     for (const st of this.stations) {
       const e = es[st.id], d = stDef(st);
       e.cmd = !!Q[st.id + '_' + d.cmd];
-      e.stop = d.kind !== 'push' && st.stopper !== false && !!Q[st.id + '_Stop'];
+      e.stop = d.kind !== 'push' && stopOn(st) && !!Q[st.id + '_Stop'];
       if (d.mach) this.machineMove(st, d, e, dt);
       else if (d.kind !== 'prog') { const r = dt / Math.max(0.05, st.dur || d.dur); e.pos = clamp(e.pos + (e.cmd ? r : -r), 0, 1); }
       else if (e.cmd) e.ang += 360 * dt;
       if (st.type === 'wrapper' && e.cmd) e.fx = 38 * Math.sin(this.t * 4);
     }
-    for (const rb of this.robots) this.es[rb.id].stop = rb.mode !== 'move' && !!Q[rb.id + '_Stop'];
+    for (const rb of this.robots) this.es[rb.id].stop = rb.mode !== 'move' && !isOff(rb, 'Stop') && !!Q[rb.id + '_Stop'];
     /* feeders */
     for (const src of this.srcs) {
       const e = es[src.id], L = this.att[src.id].lane; e.tm += dt;
@@ -821,7 +834,7 @@ class Sim {
     this.lineRun = run;
     const hold = {}; let busy = false;
     for (const st of this.stations) {
-      const e = es[st.id], d = stDef(st), id = st.id, cmd = id + '_' + d.cmd, stopper = st.stopper !== false;
+      const e = es[st.id], d = stDef(st), id = st.id, cmd = id + '_' + d.cmd, stopper = stopOn(st);
       if (d.kind === 'push') {
         if (e.seq === 0) { Q[cmd] = false; if (run && e.present && e.bad && e.lastP !== e.pid) { e.seq = 1; e.lastP = e.pid; } }
         else if (e.seq === 1) { Q[cmd] = true; if (e.ext) e.seq = 2; }
@@ -947,5 +960,5 @@ function make(scene, type, x, y, extra) {
   return Object.assign({ id: newId(scene, type, pre), type, x: Math.round(x), y: Math.round(y) }, JSON.parse(JSON.stringify(CAT[type].def)), extra || {});
 }
 
-root.PB = { TYPES, NUMT, coerce, anaT, D2R, RAW, MM, clamp, dist, angDiff, PRODUCTS, PTYPES, STAGES, OPS, ST, CAT, SENS, WEIGHT, TX, LAMPC, stDef, opOf, dispVal, txUnit, txRange, anaRaw, sigs, allSignals, lanePath, analyze, Sim, make, newId, applies, needs, robotGeo, robotPose };
+root.PB = { TYPES, NUMT, coerce, anaT, D2R, RAW, MM, clamp, dist, angDiff, PRODUCTS, PTYPES, STAGES, OPS, ST, CAT, SENS, WEIGHT, TX, LAMPC, stDef, opOf, dispVal, txUnit, txRange, anaRaw, sigs, sigsAll, isOff, stopOn, allSignals, lanePath, analyze, Sim, make, newId, applies, needs, robotGeo, robotPose };
 })(typeof window !== 'undefined' ? window : globalThis);

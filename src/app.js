@@ -471,8 +471,7 @@ function renderProps() {
   if (el.type === 'button') h += '<span class="small mut" style="width:100%">Quick setup:</span><button data-act="bp:START">Start (green, NO)</button><button data-act="bp:STOP">Stop (red, NC)</button><button data-act="bp:RESET">Reset (blue, NO)</button><button data-act="bp:ACK">Acknowledge (white, NO)</button><button data-act="bp:MODE">Latching (yellow, NO)</button>';
   if (k === 'lane') h += '<button data-act="addc">+ Conveyor</button><button data-act="addr">+ Curve right</button><button data-act="addl">+ Curve left</button>';
   h += '<button data-act="dup">Duplicate</button><button data-act="del" style="color:#c62828">Delete</button></div>';
-  const list = sim.sig.filter((s) => s.el === el);
-  if (list.length) h += `<div class="small mut" style="margin-top:10px">PLC signals${sim.mode === 'manual' ? ' (click a Q value to switch it)' : ''}</div><table>${sigRows(list).replace(/<td class="small mut">.*?<\/td>/g, '')}</table>`;
+  h += propSigs(el);
   P.innerHTML = h;
   $('fId').onchange = (e) => {
     const v = e.target.value.trim();
@@ -507,7 +506,38 @@ function renderProps() {
       if (P) { pushUndo(); Object.assign(el, { label: P[0], color: P[1], nc: P[2], act: P[3], lamp: P[4] }); rebuild(); changed(); renderProps(); }
     }
   };
+  wirePropSigs(el, P);
   liveVals();
+}
+/* the element's signals: tick the ones that are wired to the PLC, click a value to test it */
+function propSigs(el) {
+  const all = PB.sigsAll(el); if (!all.length) return '';
+  const nm = scene.names || {}, adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {}, used = all.filter((x) => !x.off).length;
+  let h = `<div class="sighead"><b>PLC signals</b> <span class="small mut">${used} of ${all.length} used</span></div>` +
+    `<div class="small mut">Untick a signal this machine does not need: it leaves the PLC, the tag lists and the HMI. ` +
+    `Click a value to test it: ${sim.mode === 'manual' ? 'Q switches, I is forced' : 'it is forced (a Q wins over the PLC)'}; click again to release.</div><table class="psig">`;
+  for (const x of all) {
+    const tag = el.id + '_' + x.n, plc = nm[tag] || tag;
+    h += `<tr class="${x.off ? 'off' : ''}" title="${esc(x.desc)}"><td><input type="checkbox" data-use="${esc(x.n)}" ${x.off ? '' : 'checked'} title="Wired to the PLC"></td>` +
+      `<td class="tag">${esc(plc)}<div class="small mut mean">${esc(x.desc)}</div></td>` +
+      `<td class="ty"><span class="dir ${x.d}">${x.d}</span><span class="t">${x.t}</span>${!x.off && adr[tag] ? `<div class="small mut">${esc(adr[tag])}</div>` : ''}</td><td>`;
+    if (!x.off) h += `<span class="val" data-tag="${esc(tag)}" data-d="${x.d}"></span>`;
+    else if (x.d === 'Q' && x.n === 'Stop') h += '<span class="small mut">no stopper</span>';
+    else if (x.d === 'Q') h += `<select data-fix="${esc(x.n)}" title="The part acts as if this output were always…"><option value="0" ${+el.off[x.n] ? '' : 'selected'}>always 0</option><option value="1" ${+el.off[x.n] ? 'selected' : ''}>always 1</option></select>`;
+    else h += '<span class="small mut">not used</span>';
+    h += '</td></tr>';
+  }
+  return h + '</table>';
+}
+function wirePropSigs(el, P) {
+  for (const c of P.querySelectorAll('[data-use]')) c.onchange = () => {
+    pushUndo(); const n = c.dataset.use;
+    if (c.checked) { if (el.off) { delete el.off[n]; if (!Object.keys(el.off).length) delete el.off; } }
+    else { el.off = el.off || {}; el.off[n] = 0; }
+    delete sim.force[el.id + '_' + n];
+    rebuild(); changed(); renderProps();
+  };
+  for (const c of P.querySelectorAll('[data-fix]')) c.onchange = () => { pushUndo(); el.off[c.dataset.fix] = +c.value; rebuild(); changed(); };
 }
 function alertNote(s) { const st = $('st'); st.innerHTML = `<b style="color:#c62828">${esc(s)}</b>`; setTimeout(status, 4000); }
 
@@ -523,7 +553,7 @@ function renderIO() {
   const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : null;
   h += `<div class="btns"><button id="ioCopy">Copy signal list</button><button id="ioDl">CSV</button><button id="ioTia" title="Paste into a TIA PLC tag table (click the first Name cell, Ctrl+V)">Copy for TIA tags</button><button id="ioX">TIA .xlsx</button><button id="ioCds">CODESYS GVL</button><button id="ioTc">TwinCAT GVL</button><button id="ioAuto" title="Give every signal a new address, in list order. Your PLC program uses the old ones.">Renumber addresses</button></div>`;
   h += `<div class="small mut">${sim.sig.length} signals. Addresses are for the PLC tag table; change any of them here. Click an I value to force it (Bool flips, Int: type a number, empty releases).</div>`;
-  h += `<div class="note" id="fNote" style="display:none"><b><span id="fCnt">0</span> forced input(s).</b> The plant and the PLC see the forced value. <button id="fRel">Release all</button></div>`;
+  h += `<div class="note" id="fNote" style="display:none"><b><span id="fCnt">0</span> forced signal(s).</b> Forced inputs go to the PLC; forced outputs win over the PLC program. <button id="fRel">Release all</button></div>`;
   h += `<table><thead><tr><th>PLC name</th><th>I/Q</th><th>Value</th><th>Address</th><th>Meaning</th></tr></thead><tbody>${sigRows(sim.sig, adr)}</tbody></table>`;
   P.innerHTML = h;
   const c = $('plcConn'); if (c) c.onclick = connectBridge;
@@ -776,7 +806,7 @@ function liveVals() {
     const v = val(s); if (n.textContent !== v && !n.querySelector('input')) n.textContent = v;
     n.classList.toggle('t', v === '1');
     n.classList.toggle('click', sim.mode === 'manual' && s.d === 'Q');
-    n.classList.toggle('fclick', s.d === 'I');
+    n.classList.toggle('fclick', s.d === 'I' || (sim.mode !== 'manual' && !!n.closest('.psig')));
     n.classList.toggle('forced', s.tag in sim.force);
   }
   const fn = $('fNote'); if (fn) { const k = Object.keys(sim.force).length; fn.style.display = k ? '' : 'none'; const c = $('fCnt'); if (c) c.textContent = k; }
@@ -791,8 +821,9 @@ document.addEventListener('click', (ev) => {
 /* force an input, like a force table: Bool flips, Int takes a typed number; click again (or empty) releases */
 function forceInput(n) {
   const t = n.dataset.tag, s = sim.sig.find((x) => x.tag === t); if (!s) return;
-  if (s.t === 'Bool') { if (t in sim.force) delete sim.force[t]; else sim.force[t] = !sim.I[t]; liveVals(); return; }
-  const inp = document.createElement('input'); inp.type = 'number'; inp.value = t in sim.force ? sim.force[t] : sim.I[t]; inp.style.width = '70px';
+  const cur = s.d === 'Q' ? sim.Q[t] : sim.I[t];
+  if (s.t === 'Bool') { if (t in sim.force) delete sim.force[t]; else { sim.force[t] = !cur; if (s.d === 'Q') sim.Q[t] = !cur; } liveVals(); return; }
+  const inp = document.createElement('input'); inp.type = 'number'; inp.value = t in sim.force ? sim.force[t] : cur; inp.style.width = '70px';
   n.textContent = ''; n.appendChild(inp); inp.focus(); inp.select();
   let fin = false;
   const done = (apply) => {
@@ -933,7 +964,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-const api = { scene: () => scene, sim: () => sim, R: () => R, saveFile, copyText, note: alertNote, fileBase, changed, pushUndo };
+const api = { scene: () => scene, sim: () => sim, R: () => R, select: (id) => { sel = id; renderProps(); }, saveFile, copyText, note: alertNote, fileBase, changed, pushUndo };
 window.PBAPP = api;
 
 /* ---------- start ---------- */

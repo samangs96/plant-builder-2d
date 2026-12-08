@@ -56,6 +56,12 @@ main { display: grid; grid-template-columns: 172px 1fr 320px; height: calc(100% 
 .conn .row select, .conn .row input { width: 100%; min-width: 0; box-sizing: border-box; }
 .conn .row > span:last-child { display: flex; gap: 4px; min-width: 0; }
 input.adr { width: 62px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 2px 4px; }
+.sighead { margin-top: 12px; }
+table.psig td { vertical-align: top; padding: 3px 4px; }
+table.psig tr.off td.tag, table.psig tr.off td.ty { opacity: .45; }
+table.psig td.tag { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+table.psig td.tag .mean { font-family: system-ui, "Segoe UI", sans-serif; font-size: 11px; white-space: normal; }
+table.psig select { font-size: 11px; padding: 1px; }
 input.pname { width: 104px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 2px 4px; }
 td.ty { white-space: nowrap; } td.ty .t { font-size: 11px; color: var(--mut); margin-left: 3px; }
 td.mean { min-width: 170px; }

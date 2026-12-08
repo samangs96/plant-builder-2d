@@ -51,6 +51,16 @@ Build your own (palette "Build your own", example plant "Build your own"):
 Testing inputs: in the I/O tab click an I value to force it (Bool flips, Int: type a number,
 empty releases). The plant and the PLC then see the forced value. "Release all" ends it.
 
+Signals of one machine: click the machine, its PLC signals are listed under Properties.
+  Tick box     Untick a signal the machine does not need (for example the robot's own Present sensor
+               when a separate photo-eye does that job). It leaves the PLC tags, the address list, the
+               HMI export and the starter program. An unused output keeps a fixed value you choose:
+               "always 0" or "always 1" (for example a conveyor that always runs). An unused Stop means
+               the machine has no stopper. The choice is saved with the plant.
+  Test         Click a value to force it, like a force table: a Bool flips, a number takes what you type.
+               In Run with the built-in logic or a PLC, a forced output wins over the program. Click
+               again to release, or "Release all" in the I/O tab. In Manual, a click on Q just switches it.
+
 Connecting the plant to a PLC: I/O tab > Connection. Set Logic to PLC and press Run.
 The link looks after itself: after a new download from TIA, a stopped PLCSIM instance or a lost
 network it reconnects every 3 s until it works again, and it connects by itself when the app starts

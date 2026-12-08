@@ -11,6 +11,9 @@
   OPC UA.
 - Photo to HMI graphic: turns a photo into an SVG/PNG symbol for WinCC, CODESYS and TwinCAT.
 - Quick setup for push buttons: START (NO), STOP (NC), RESET, ACK, MODE.
+- Each machine's signals in Properties: untick the ones you do not wire (they leave the PLC, the
+  tag lists, the HMI and the starter program; an unused output keeps a fixed 0 or 1), and click any
+  value to test it. Forced outputs win over the PLC, like a force table.
 - Many smaller fixes.
 
 Earlier versions (v0.2 to v0.5.9) were private test builds.

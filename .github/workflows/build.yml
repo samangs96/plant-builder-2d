@@ -58,6 +58,9 @@ jobs:
       - name: Core tests
         run: node test/core_test.js
 
+      - name: Unused signal tests
+        run: node test/unused_check.js
+
       - name: Install app dependencies
         working-directory: winapp
         run: npm ci --omit=dev
@@ -143,9 +146,8 @@ jobs:
           V: ${{ needs.build.outputs.version }}
         run: |
           set -e
-          if gh release view "v${V}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release v${V} already exists, nothing to do."; exit 0
-          fi
+          EXISTS=$(gh release view "v${V}" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null || echo none)
+          if [ "$EXISTS" = "false" ]; then echo "Release v${V} is already published, nothing to do."; exit 0; fi
           if [ -d "dl/PlantBuilder2D_v${V}_Windows_x64_signed" ]; then
             SRC="dl/PlantBuilder2D_v${V}_Windows_x64_signed"; NOTE="Signed build."
           else
@@ -153,6 +155,11 @@ jobs:
           fi
           (cd "$SRC" && zip -r -9 "$GITHUB_WORKSPACE/PlantBuilder2D_v${V}_Windows_x64.zip" .)
           sha256sum "PlantBuilder2D_v${V}_Windows_x64.zip" > SHA256SUMS.txt
+          if [ "$EXISTS" = "true" ]; then
+            # still a draft: put the new build in it
+            gh release upload "v${V}" "PlantBuilder2D_v${V}_Windows_x64.zip" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+            exit 0
+          fi
           gh release create "v${V}" "PlantBuilder2D_v${V}_Windows_x64.zip" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" \
             --title "Plant Builder 2D v${V} (Beta)" \

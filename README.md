@@ -20,6 +20,8 @@ and test your program against a moving plant instead of a tag table.
 - **Signals for free.** Each part creates its I/O: Bool, Int, DInt, Real, Word, DWord, with
   addresses for the PLC tag table. Export them as CSV, TIA Portal `.xlsx`, CODESYS GVL or
   TwinCAT GVL.
+- **Choose the signals.** Untick the ones a machine does not need, for example a robot's own
+  sensor when a photo-eye does the job. Click any signal to test it (force 0/1).
 - **Run** the plant three ways: built-in demo logic, by hand (force any output), or from your
   PLC program.
 - **Connect directly** to:

@@ -47,6 +47,9 @@ const ANALOG = (el) => (el.type === 'dist' && el.out !== 'digital' ? el.id + '_V
 function plan(scene, opt) {
   const A = PB.analyze(scene), W = opt.W, H = opt.H;
   const P = { scene, A, W, H, opt, objs: [], tags: [], lists: [], graphics: [], segs: [], stations: [], anim: [], pes: [], plcRead: new Set() };
+  /* signals that exist in the PLC; unused ones are read as their fixed value (outputs) or 0 (inputs) */
+  P.on = new Set(PB.allSignals(scene).map((x) => x.tag)); P.fix = {};
+  for (const e of scene.els) for (const x of PB.sigsAll(e)) if (x.off && x.d === 'Q') P.fix[e.id + '_' + x.n] = e.off[x.n];
   /* product type per lane, for photo-eye sync and robot frames */
   const ptype = {}, q0 = [];
   for (const L of A.lanes) if (L.src && PB.PRODUCTS[L.src.prod]) { ptype[L.id] = L.src.prod; q0.push(L); }
@@ -186,6 +189,7 @@ function plan(scene, opt) {
     P.tags.push({ name: r.el.id + '_A', int: true, type: 'Real', start: 0, desc: 'Robot cycle position 0..8 of ' + r.el.id });
     P.tags.push({ name: r.el.id + '_C', int: true, type: 'Int', start: 0, desc: 'Product carried by ' + r.el.id });
   }
+  P.objs = P.objs.filter((o) => o.kind !== 'io' || P.on.has(o.tag));
   /* background */
   let bg = `<rect x="${f(wb.x - 1e4)}" y="${f(wb.y - 1e4)}" width="${2e4}" height="${2e4}" fill="#eef1f4"/>`;
   for (const el of scene.els) {
@@ -223,7 +227,10 @@ function tickIR(P, flav) {
   const SET = (tag, e) => ({ t: 'set', tag, e: String(e) });
   const IF = (c, a, b) => ({ t: 'if', c, a, b: b || [] });
   const C = (s) => ({ t: 'cmt', s });
-  const plc = (tag, bool) => { P.plcRead.add(tag); return bool ? `@b{${tag}}` : `@n{${tag}}`; };
+  const plc = (tag, bool) => {
+    if (tag !== 'HmiTick' && !P.on.has(tag)) { const v = +(P.fix[tag] || 0); return bool ? (v ? 'true' : 'false') : String(v); }
+    P.plcRead.add(tag); return bool ? `@b{${tag}}` : `@n{${tag}}`;
+  };
   for (const v of ['ix', 'c', 'sg', 'k']) loc.set(v, 'I');
   loc.set('blk', 'B'); loc.set('cy', 'I');
   const out = [], body = [], stores = [], runOf = {};
@@ -270,7 +277,7 @@ function tickIR(P, flav) {
       for (let i = 0; i < h.K; i++) ex.push(IF(`ix == ${i}`, [IF(`s${h.i}_${i} == 0`, [L(`s${h.i}_${i}`, last)], [L('blk', 'true')])]));
     }
     const hold = [];
-    const holders = P.stations.filter((st) => st.d.kind !== 'push' && st.el.stopper !== false).concat(P.robots.filter((r) => r.el.mode !== 'move').map((r) => ({ el: r.el, g: r.to.g, sl: r.to.sl })));
+    const holders = P.stations.filter((st) => st.d.kind !== 'push' && PB.stopOn(st.el)).concat(P.robots.filter((r) => r.el.mode !== 'move' && !PB.isOff(r.el, 'Stop')).map((r) => ({ el: r.el, g: r.to.g, sl: r.to.sl })));
     for (const st of holders) {
       if (st.g !== g) continue;
       const sp = st.sl / g.p;
@@ -718,8 +725,12 @@ function plcKit(scene) {
   let db = `DATA_BLOCK "PlantIO"\r\n{ S7_Optimized_Access := 'TRUE' }\r\nVERSION : 0.1\r\nNON_RETAIN\r\n   STRUCT \r\n      HmiTick : Int;   // counts up every 100 ms, drives the HMI animation\r\n`;
   for (const s of sigs) db += `      ${s.tag} : ${s.t};   // ${s.d} ${s.desc.replace(/[\r\n]/g, ' ')}\r\n`;
   db += `   END_STRUCT;\r\n\r\n\r\nBEGIN\r\n\r\nEND_DATA_BLOCK\r\n`;
-  const io = (t) => `"PlantIO".${t}`;
+  /* a signal the user did not wire becomes a static variable of the block: inputs read 0
+     (NC contacts read 1 = not pressed), outputs are written there and go nowhere */
+  const unwired = new Map(), all = {};
+  for (const e of scene.els) for (const x of PB.sigsAll(e)) all[e.id + '_' + x.n] = x;
   const has = (t) => sigs.some((s) => s.tag === t);
+  const io = (t) => { if (t === 'HmiTick' || has(t) || !all[t]) return `"PlantIO".${t}`; unwired.set(t, all[t]); return `#${t}`; };
   const vars = ['      LineRun : Bool;   // line running', '      Busy : Bool;   // a station is working', '      TickTmr : TON_TIME;   // 100 ms tick for the HMI'];
   const code = [];
   const panel = scene.els.find((e) => e.type === 'panel');
@@ -733,7 +744,7 @@ function plcKit(scene) {
   code.push('#Busy := FALSE;');
   const holdLanes = new Set();
   const onLane = (e) => PB.stDef(e) && A.att[e.id] && A.att[e.id].lane;
-  for (const st of scene.els.filter(onLane)) if (st.stopper === false || PB.stDef(st).kind === 'push') holdLanes.add(A.att[st.id].lane.id);
+  for (const st of scene.els.filter(onLane)) if (!PB.stopOn(st) || PB.stDef(st).kind === 'push') holdLanes.add(A.att[st.id].lane.id);
   for (const l of holdLanes) { vars.push(`      Hold_${l} : Bool;   // ${l} stopped for a station`); code.push(`#Hold_${l} := FALSE;`); }
   code.push('');
   /* analog sensors: scale the raw value into mm or g, as you would in a real program */
@@ -748,7 +759,7 @@ function plcKit(scene) {
   for (const el of scene.els.filter((e) => e.type === 'vision' && e.trig === 'ext')) code.push(`// ${el.id}: the camera waits for ${io(el.id + '_Trig')}; set it from a photo-eye in front of the camera, then read ${el.id}_OK / ${el.id}_NOK.`);
   code.push('');
   for (const st of scene.els.filter(onLane)) {
-    const d = PB.stDef(st), id = st.id, lane = A.att[id].lane.id, stopper = d.kind !== 'push' && st.stopper !== false;
+    const d = PB.stDef(st), id = st.id, lane = A.att[id].lane.id, stopper = d.kind !== 'push' && PB.stopOn(st);
     const dbl = st.type === 'machine' && st.drive === 'double' && st.move !== 'turn' && st.move !== 'work';
     vars.push(`      ${id}_Seq : Int;   // step of ${id}`, `      ${id}_Tmr : TON_TIME;   // timeout of ${id}`);
     const cmd = io(id + '_' + d.cmd), pres = io(id + '_Present');
@@ -830,6 +841,11 @@ function plcKit(scene) {
       } else code.push(`${q} := ${el.auto === 'on' ? 'TRUE' : el.auto === 'off' ? 'FALSE' : '#LineRun'};`);
     }
   }
+  for (const [t, x] of unwired) {
+    const owner = scene.els.find((e) => t === e.id + '_' + x.n) || {}, nc = x.d === 'I' && x.t === 'Bool' && /NC/.test(x.desc);
+    const on = x.d === 'Q' ? +((owner.off || {})[x.n] || 0) : nc ? 1 : 0;
+    vars.push(`      ${t} : ${x.t}${on ? (x.t === 'Bool' ? ' := TRUE' : ' := ' + on) : ''};   // not wired in Plant Builder (${x.d} ${x.n} turned off)`);
+  }
   const fbSrc = (body) => `FUNCTION_BLOCK "PlantLogic"\r\nTITLE = Starter program for ${scene.name.replace(/[\r\n]/g, ' ')}\r\n{ S7_Optimized_Access := 'TRUE' }\r\nVERSION : 0.1\r\n   VAR \r\n${vars.join('\r\n')}\r\n   END_VAR\r\n\r\n\r\nBEGIN\r\n` +
     body.map((l) => (l ? '\t' + l : '')).join('\r\n') + `\r\nEND_FUNCTION_BLOCK\r\n\r\nDATA_BLOCK "PlantLogic_DB"\r\n{ S7_Optimized_Access := 'TRUE' }\r\nVERSION : 0.1\r\nNON_RETAIN\r\n"PlantLogic"\r\n\r\nBEGIN\r\n\r\nEND_DATA_BLOCK\r\n`;
   const fb = fbSrc(code);
@@ -840,7 +856,7 @@ function plcKit(scene) {
       const o = { id: e.id, type: e.type };
       if (A.att[e.id] && A.att[e.id].lane) o.lane = A.att[e.id].lane.id;
       if (A.att[e.id] && A.att[e.id].tank) o.tank = A.att[e.id].tank.id;
-      if (PB.stDef(e)) o.stopper = PB.stDef(e).kind !== 'push' && e.stopper !== false;
+      if (PB.stDef(e)) o.stopper = PB.stDef(e).kind !== 'push' && PB.stopOn(e);
       if (e.type === 'valve' || e.type === 'pump') Object.assign(o, { auto: e.auto, from: e.from || '', to: e.to || '' });
       if (e.type === 'src') o.ctl = e.ctl;
       if (e.type === 'robot') o.mode = e.mode;
