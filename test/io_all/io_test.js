@@ -475,7 +475,16 @@ class Agent {
             const h = await I(id + '_LSH'), l = await I(id + '_LSL');
             rec(id, `${Math.round(f * 100)} %: Lvl ~ ${Math.round(f * 27648)}, LSH ${f >= 0.9 ? 1 : 0}, LSL ${f <= 0.1 ? 1 : 0}`, lv.ok && h === f >= 0.9 && l === f <= 0.1, `Lvl ${lv.v} LSH ${h} LSL ${l}`);
           }
+          if (has(id + '_HeatPwr')) { const t0 = (await E(id)).temp; await q(id + '_HeatPwr', 27648); await sleep(simMs(6)); const t1 = (await E(id)).temp; rec(id, 'HeatPwr = 100 %: the liquid warms up', t1 > t0 + 3, `${t0.toFixed(1)} -> ${t1.toFixed(1)} °C`);
+            await q(id + '_HeatPwr', 0); }
           if (has(id + '_Heat')) { const t0 = (await E(id)).temp; await q(id + '_Heat', true); await sleep(simMs(6)); const t1 = (await E(id)).temp; rec(id, 'Heat = 1: the liquid warms up', t1 > t0 + 3, `${t0.toFixed(1)} -> ${t1.toFixed(1)} °C`); await q(id + '_Heat', false); }
+        } else if (T === 'valve' && has(id + '_Set')) {
+          // control valve: the position follows the set point
+          if (el.from) await ev((a) => window.__T.setVol(a, 0.7), el.from); if (el.to) await ev((a) => window.__T.setVol(a, 0.2), el.to);
+          await q(id + '_Set', 13824); const h = await waitI(id + '_Pos', (v) => Math.abs(v - 13824) <= 300, simMs(3));
+          rec(id, 'Set = 50 %: Pos goes to 50 %, liquid flows', h.ok && (await E(id)).q > 0, `Pos ${h.v}`);
+          await q(id + '_Set', 27648); const f = await waitI(id + '_Pos', (v) => v >= 27348, simMs(3)); rec(id, 'Set = 100 %: fully open', f.ok, `Pos ${f.v}`);
+          await q(id + '_Set', 0); const z = await waitI(id + '_Pos', (v) => v <= 300, simMs(4)); rec(id, 'Set = 0: closes', z.ok, `Pos ${z.v}`);
         } else if (T === 'valve') {
           const c0 = await waitI(id + '_ZSC', (v) => v === true, 3000);
           const vol0 = el.to ? (await E(el.to)).vol : el.from ? (await E(el.from)).vol : 0;
@@ -488,6 +497,10 @@ class Agent {
           void vol0;
         } else if (T === 'pump') {
           if (el.from) await ev((a) => window.__T.setVol(a, 0.6), el.from);
+          if (has(id + '_Speed')) {
+            await q({ [id + '_Run']: true, [id + '_Speed']: 13824 }); const sp = await waitI(id + '_SpdAct', (v) => Math.abs(v - 13824) <= 300, simMs(1.5));
+            rec(id, 'Speed = 50 %: SpdAct goes to 50 %', sp.ok, `SpdAct ${sp.v}`); await q(id + '_Speed', 27648);
+          }
           await q(id + '_Run', true); const fb = await waitI(id + '_FB', (v) => v === true, simMs(1.2));
           const e1 = await E(id); rec(id, 'Run = 1: runs, FB = 1, pumps', fb.ok && (e1.q > 0 || (!el.from && !el.to)), `FB ${fb.v} q ${e1.q}`);
           await q(id + '_Run', false); const f2 = await waitI(id + '_FB', (v) => v === false, simMs(1.2)); rec(id, 'Run = 0: FB = 0', f2.ok, f2.v);
@@ -498,19 +511,20 @@ class Agent {
           const tgt = await ev((i) => { const a = window.PBAPP.sim().att[i]; return a && a.tgt ? { id: a.tgt.id, type: a.tgt.type } : null; }, id);
           if (tgt) {
             if (tgt.type === 'tank' && el.meas === 'temp' && has(tgt.id + '_Heat')) await q(tgt.id + '_Heat', true);
+            if (tgt.type === 'tank' && el.meas === 'temp' && has(tgt.id + '_HeatPwr')) await q(tgt.id + '_HeatPwr', 27648);
             if (tgt.type === 'tank' && el.meas !== 'temp') await ev((a) => window.__T.setVol(a, 0.8), tgt.id);
-            if (tgt.type === 'valve') await q(tgt.id + '_Open', true);
-            if (tgt.type === 'pump') { const pm = els.find((x) => x.id === tgt.id); if (pm.from) await ev((a) => window.__T.setVol(a, 0.7), pm.from); await q(tgt.id + '_Run', true); }
+            if (tgt.type === 'valve') { const vl = els.find((x) => x.id === tgt.id); if (vl.from) await ev((a) => window.__T.setVol(a, 0.7), vl.from); if (vl.to) await ev((a) => window.__T.setVol(a, 0.2), vl.to); await q(has(tgt.id + '_Set') ? { [tgt.id + '_Set']: 27648 } : { [tgt.id + '_Open']: true }); }
+            if (tgt.type === 'pump') { const pm = els.find((x) => x.id === tgt.id); if (pm.from) await ev((a) => window.__T.setVol(a, 0.7), pm.from); await q(has(tgt.id + '_Speed') ? { [tgt.id + '_Run']: true, [tgt.id + '_Speed']: 27648 } : { [tgt.id + '_Run']: true }); }
             await sleep(simMs(2.5));
             const r2 = await matchNow(id + '_Val', 0.02, 5);
             rec(id, `Val follows the plant: ${exp1} -> ${r2.exp}`, r2.ok && Math.abs(r2.exp - exp1) > 3, `PLC ${r2.v}`);
           }
         } else if (T === 'pipe') {
-          if (el.by && has(el.by + '_Open') || has(el.by + '_Run')) {
+          if (el.by && (has(el.by + '_Open') || has(el.by + '_Run') || has(el.by + '_Set'))) {
             const o0 = (await E(id)).off;
             const byEl = els.find((x) => x.id === el.by);
             if (byEl && (byEl.from || byEl.to)) { for (const k of ['from', 'to']) if (byEl[k]) await ev((a) => window.__T.setVol(a[0], a[1]), [byEl[k], k === 'from' ? 0.7 : 0.2]); }
-            await q(has(el.by + '_Open') ? el.by + '_Open' : el.by + '_Run', true); await sleep(simMs(2.5));
+            await q(has(el.by + '_Set') ? { [el.by + '_Set']: 27648 } : has(el.by + '_Speed') ? { [el.by + '_Run']: true, [el.by + '_Speed']: 27648 } : { [has(el.by + '_Open') ? el.by + '_Open' : el.by + '_Run']: true }); await sleep(simMs(2.5));
             rec(id, `flows when ${el.by} is active`, (await E(id)).off > o0, '');
           }
         }

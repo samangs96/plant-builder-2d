@@ -40,7 +40,7 @@ const variants = { name: 'IO variants', w: 1500, h: 1000, els: [
   el('tx', 'FTX', 100, 650, { meas: 'flow', target: 'XVV', fmt: 's7' }),
   el('rig', 'MKV', 1200, 560, { x_on: true, y_on: true, z_on: true, apos: true, fmt: 'tc', m_rev: true, tool: 'drill', body: 'table' }),
 ] };
-const SCENES = { bottling: clone(P.bottling), packaging: clone(P.packaging), tanks: clone(P.tanks), robots: clone(P.robots), sensors: clone(P.sensors), own: clone(P.own), kit: clone(P.kit), parts: clone(P.parts), variants };
+const SCENES = { bottling: clone(P.bottling), packaging: clone(P.packaging), tanks: clone(P.tanks), robots: clone(P.robots), sensors: clone(P.sensors), own: clone(P.own), kit: clone(P.kit), parts: clone(P.parts), pid: clone(P.pid), variants };
 /* the test PLC finds the signals by address: every plant gets free addresses, like a click on "Assign free" */
 for (const k of Object.keys(SCENES)) globalThis.PBHMI.assignFree(SCENES[k], 0);
 module.exports = { SCENES, PB };

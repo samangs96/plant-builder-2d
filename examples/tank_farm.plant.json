@@ -1,0 +1,317 @@
+{
+ "name": "Tank farm and drum filling",
+ "w": 1400,
+ "h": 760,
+ "els": [
+  {
+   "id": "TX1",
+   "type": "text",
+   "x": 40,
+   "y": 46,
+   "text": "Tank farm and drum filling",
+   "size": 26
+  },
+  {
+   "id": "TX2",
+   "type": "text",
+   "x": 40,
+   "y": 72,
+   "text": "Supply, transfer pump, day tank, filling",
+   "size": 14
+  },
+  {
+   "id": "PI1",
+   "type": "pipe",
+   "x": 20,
+   "y": 120,
+   "a": 0,
+   "len": 96,
+   "by": "XV1",
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "XV1",
+   "type": "valve",
+   "x": 140,
+   "y": 120,
+   "a": 0,
+   "from": "",
+   "to": "TK1",
+   "rate": 30,
+   "auto": "fill"
+  },
+  {
+   "id": "PI2",
+   "type": "pipe",
+   "x": 164,
+   "y": 120,
+   "a": 0,
+   "len": 36,
+   "by": "XV1",
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "PI3",
+   "type": "pipe",
+   "x": 200,
+   "y": 120,
+   "a": 90,
+   "len": 46,
+   "by": "XV1",
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "TK1",
+   "type": "tank",
+   "x": 200,
+   "y": 260,
+   "w": 110,
+   "h": 170,
+   "cap": 2000,
+   "lvl": 0.55,
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "PI4",
+   "type": "pipe",
+   "x": 200,
+   "y": 353,
+   "a": 90,
+   "len": 27,
+   "by": "P1",
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "PI5",
+   "type": "pipe",
+   "x": 200,
+   "y": 380,
+   "a": 0,
+   "len": 133,
+   "by": "P1",
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "P1",
+   "type": "pump",
+   "x": 360,
+   "y": 380,
+   "a": 0,
+   "from": "TK1",
+   "to": "TK2",
+   "rate": 25,
+   "auto": "fill"
+  },
+  {
+   "id": "PI6",
+   "type": "pipe",
+   "x": 372,
+   "y": 356,
+   "a": -90,
+   "len": 206,
+   "by": "P1",
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "PI7",
+   "type": "pipe",
+   "x": 372,
+   "y": 150,
+   "a": 0,
+   "len": 148,
+   "by": "P1",
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "PI8",
+   "type": "pipe",
+   "x": 520,
+   "y": 150,
+   "a": 90,
+   "len": 26,
+   "by": "P1",
+   "liq": "#6d4c41"
+  },
+  {
+   "id": "TK2",
+   "type": "tank",
+   "x": 520,
+   "y": 260,
+   "w": 100,
+   "h": 150,
+   "cap": 1500,
+   "lvl": 0.3,
+   "liq": "#8d6e63"
+  },
+  {
+   "id": "PI9",
+   "type": "pipe",
+   "x": 520,
+   "y": 343,
+   "a": 90,
+   "len": 37,
+   "by": "XV2",
+   "liq": "#8d6e63"
+  },
+  {
+   "id": "PI10",
+   "type": "pipe",
+   "x": 520,
+   "y": 380,
+   "a": 0,
+   "len": 96,
+   "by": "XV2",
+   "liq": "#8d6e63"
+  },
+  {
+   "id": "XV2",
+   "type": "valve",
+   "x": 640,
+   "y": 380,
+   "a": 0,
+   "from": "TK2",
+   "to": "TK3",
+   "rate": 25,
+   "auto": "fill"
+  },
+  {
+   "id": "PI11",
+   "type": "pipe",
+   "x": 664,
+   "y": 380,
+   "a": 0,
+   "len": 156,
+   "by": "XV2",
+   "liq": "#8d6e63"
+  },
+  {
+   "id": "PI12",
+   "type": "pipe",
+   "x": 820,
+   "y": 380,
+   "a": -90,
+   "len": 47,
+   "by": "XV2",
+   "liq": "#8d6e63"
+  },
+  {
+   "id": "TK3",
+   "type": "tank",
+   "x": 820,
+   "y": 260,
+   "w": 90,
+   "h": 130,
+   "cap": 1000,
+   "lvl": 0.5,
+   "liq": "#a1887f"
+  },
+  {
+   "id": "PI13",
+   "type": "pipe",
+   "x": 865,
+   "y": 300,
+   "a": 0,
+   "len": 40,
+   "by": "FIL1",
+   "liq": "#a1887f"
+  },
+  {
+   "id": "PI14",
+   "type": "pipe",
+   "x": 905,
+   "y": 300,
+   "a": 90,
+   "len": 211,
+   "by": "FIL1",
+   "liq": "#a1887f"
+  },
+  {
+   "id": "PI15",
+   "type": "pipe",
+   "x": 905,
+   "y": 511,
+   "a": 180,
+   "len": 65,
+   "by": "FIL1",
+   "liq": "#a1887f"
+  },
+  {
+   "id": "CV1",
+   "type": "conv",
+   "x": 640,
+   "y": 600,
+   "a": 0,
+   "len": 600,
+   "speed": 70,
+   "bw": 40
+  },
+  {
+   "id": "SRC1",
+   "type": "src",
+   "x": 640,
+   "y": 600,
+   "prod": "can",
+   "every": 3,
+   "bad": 0,
+   "ctl": "auto"
+  },
+  {
+   "id": "PE1",
+   "type": "pe",
+   "x": 730,
+   "y": 600,
+   "inv": false
+  },
+  {
+   "id": "FIL1",
+   "type": "filler",
+   "x": 820,
+   "y": 600,
+   "dur": 2.4,
+   "stopper": true,
+   "tank": "TK3",
+   "vol": 20
+  },
+  {
+   "id": "CAP1",
+   "type": "capper",
+   "x": 980,
+   "y": 600,
+   "dur": 0.5,
+   "stopper": true
+  },
+  {
+   "id": "LAB1",
+   "type": "labeler",
+   "x": 1140,
+   "y": 600,
+   "dur": 0.8,
+   "stopper": true
+  },
+  {
+   "id": "EX1",
+   "type": "sink",
+   "x": 1240,
+   "y": 600
+  },
+  {
+   "id": "FAN1",
+   "type": "fan",
+   "x": 360,
+   "y": 520,
+   "size": 1
+  },
+  {
+   "id": "LT1",
+   "type": "light",
+   "x": 1080,
+   "y": 250
+  },
+  {
+   "id": "OP1",
+   "type": "panel",
+   "x": 1230,
+   "y": 250
+  }
+ ]
+}

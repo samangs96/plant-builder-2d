@@ -1,0 +1,259 @@
+{
+ "name": "Machines from parts (saw, pick and place)",
+ "w": 1400,
+ "h": 760,
+ "els": [
+  {
+   "id": "TX1",
+   "type": "text",
+   "x": 960,
+   "y": 46,
+   "text": "Machines from parts",
+   "size": 26
+  },
+  {
+   "id": "TX2",
+   "type": "text",
+   "x": 960,
+   "y": 72,
+   "text": "Cut pipes to length, move bottles, mix",
+   "size": 14
+  },
+  {
+   "id": "CV1",
+   "type": "conv",
+   "x": 60,
+   "y": 300,
+   "a": 0,
+   "len": 900,
+   "speed": 60,
+   "bw": 40
+  },
+  {
+   "id": "SRC1",
+   "type": "src",
+   "x": 60,
+   "y": 300,
+   "prod": "pipe",
+   "plen": 330,
+   "every": 9,
+   "bad": 0,
+   "ctl": "auto"
+  },
+  {
+   "id": "SNK1",
+   "type": "sink",
+   "x": 960,
+   "y": 300
+  },
+  {
+   "id": "MP1",
+   "type": "asm",
+   "x": 420,
+   "y": 300,
+   "label": "Pipe saw",
+   "body": {
+    "k": "frame",
+    "x": -70,
+    "y": -200,
+    "w": 210,
+    "h": 226,
+    "color": "#546e7a"
+   },
+   "parts": [
+    {
+     "id": "CYL1",
+     "k": "cyl",
+     "on": "body",
+     "x": 0,
+     "y": -184,
+     "dir": "down",
+     "stroke": 70,
+     "time": 0.8,
+     "drive": "single"
+    },
+    {
+     "id": "MOT1",
+     "k": "mot",
+     "on": "CYL1",
+     "x": 0,
+     "y": 0,
+     "rev": false,
+     "up": 0.4
+    },
+    {
+     "id": "SAW1",
+     "k": "saw",
+     "on": "MOT1",
+     "x": 0,
+     "y": 0,
+     "d": 64
+    },
+    {
+     "id": "STP1",
+     "k": "stp",
+     "on": "body",
+     "x": 110,
+     "y": 10,
+     "time": 0.15
+    },
+    {
+     "id": "SEN1",
+     "k": "sen",
+     "on": "body",
+     "x": 104,
+     "y": 12,
+     "look": "side",
+     "range": 120
+    },
+    {
+     "id": "SEN2",
+     "k": "sen",
+     "on": "body",
+     "x": -14,
+     "y": 12,
+     "look": "side",
+     "range": 120
+    }
+   ]
+  },
+  {
+   "id": "CV2",
+   "type": "conv",
+   "x": 60,
+   "y": 640,
+   "a": 0,
+   "len": 900,
+   "speed": 60,
+   "bw": 40
+  },
+  {
+   "id": "SRC2",
+   "type": "src",
+   "x": 60,
+   "y": 640,
+   "prod": "bottle",
+   "every": 5,
+   "bad": 0,
+   "ctl": "auto"
+  },
+  {
+   "id": "SNK2",
+   "type": "sink",
+   "x": 960,
+   "y": 640
+  },
+  {
+   "id": "MP2",
+   "type": "asm",
+   "x": 300,
+   "y": 640,
+   "label": "Pick and place",
+   "body": {
+    "k": "frame",
+    "x": -60,
+    "y": -230,
+    "w": 400,
+    "h": 256,
+    "color": "#1565c0"
+   },
+   "parts": [
+    {
+     "id": "AX1",
+     "k": "ax",
+     "on": "body",
+     "x": -17,
+     "y": -214,
+     "dir": "h",
+     "len": 280,
+     "time": 2,
+     "apos": false,
+     "fmt": "s7"
+    },
+    {
+     "id": "CYL1",
+     "k": "cyl",
+     "on": "AX1",
+     "x": 0,
+     "y": 0,
+     "dir": "down",
+     "stroke": 110,
+     "time": 0.7,
+     "drive": "single"
+    },
+    {
+     "id": "VAC1",
+     "k": "vac",
+     "on": "CYL1",
+     "x": 0,
+     "y": 0,
+     "w": 20
+    },
+    {
+     "id": "STP1",
+     "k": "stp",
+     "on": "body",
+     "x": 12,
+     "y": 10,
+     "time": 0.15
+    },
+    {
+     "id": "SEN1",
+     "k": "sen",
+     "on": "body",
+     "x": 6,
+     "y": 12,
+     "look": "side",
+     "range": 120
+    }
+   ]
+  },
+  {
+   "id": "MP3",
+   "type": "asm",
+   "x": 1160,
+   "y": 330,
+   "label": "Mixer",
+   "body": {
+    "k": "tank",
+    "x": -60,
+    "y": -40,
+    "w": 120,
+    "h": 110,
+    "color": "#455a64"
+   },
+   "parts": [
+    {
+     "id": "MOT1",
+     "k": "mot",
+     "on": "body",
+     "x": 0,
+     "y": -78,
+     "rev": false,
+     "up": 0.4
+    },
+    {
+     "id": "MIX1",
+     "k": "mix",
+     "on": "MOT1",
+     "x": 0,
+     "y": 0,
+     "len": 70,
+     "size": 64
+    }
+   ]
+  },
+  {
+   "id": "OP1",
+   "type": "panel",
+   "x": 1180,
+   "y": 560
+  },
+  {
+   "id": "LT1",
+   "type": "light",
+   "x": 1300,
+   "y": 560
+  }
+ ]
+}

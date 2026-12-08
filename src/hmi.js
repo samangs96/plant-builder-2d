@@ -382,7 +382,7 @@ function tickIR(P, flav) {
     if (t === 'conv' || t === 'curve') body.push(cycOn(runOf[el.id]));
     else if (t === 'fan') body.push(IF(plc(el.id + '_Run', true), [L(fa, `${fa} + 1`), IF(`${fa} > 3`, [L(fa, '0')])]));
     else if (t === 'pump') body.push(cycOn(plc(el.id + '_FB', true)));
-    else if (t === 'valve') body.push(IF(plc(el.id + '_ZSO', true), [L(fa, '1')], [L(fa, '0')]));
+    else if (t === 'valve') body.push(IF(el.ctl === 'analog' ? `${plc(el.id + '_Pos')} > 1382` : plc(el.id + '_ZSO', true), [L(fa, '1')], [L(fa, '0')]));
     else if (t === 'light') body.push(L(fa, '0'), IF(plc(el.id + '_R', true), [L(fa, `${fa} + 4`)]), IF(plc(el.id + '_Y', true), [L(fa, `${fa} + 2`)]), IF(plc(el.id + '_G', true), [L(fa, `${fa} + 1`)]));
     else if (t === 'tank') body.push(L(fa, `floor(${plc(el.id + '_Lvl')} * 10 / ${RAW} + 0.5)`), IF(`${fa} < 0`, [L(fa, '0')]), IF(`${fa} > 10`, [L(fa, '10')]));
     else if (t === 'vision') body.push(IF(plc(el.id + '_OK', true), [L(fa, '1')], [IF(plc(el.id + '_NOK', true), [L(fa, '2')], [L(fa, '0')])]));
@@ -393,7 +393,7 @@ function tickIR(P, flav) {
     }
     else if (t === 'pipe') {
       const src = el.by && P.scene.els.find((e) => e.id === el.by); let cond = null;
-      if (src) cond = src.type === 'valve' ? plc(src.id + '_ZSO', true) : src.type === 'pump' ? plc(src.id + '_FB', true) : PB.stDef(src) ? plc(src.id + '_' + PB.stDef(src).cmd, true) : PB.CAT[src.type].kind === 'lane' ? plc(src.id + '_Run', true) : null;
+      if (src) cond = src.type === 'valve' ? (src.ctl === 'analog' ? `${plc(src.id + '_Pos')} > 1382` : plc(src.id + '_ZSO', true)) : src.type === 'pump' ? plc(src.id + '_FB', true) : PB.stDef(src) ? plc(src.id + '_' + PB.stDef(src).cmd, true) : PB.CAT[src.type].kind === 'lane' ? plc(src.id + '_Run', true) : null;
       body.push(cond ? cycOn(cond) : L(fa, '0'));
     }
     body.push(IF(`${fa} != of${j}`, [SET(el.id + '_F', fa)]));
@@ -906,6 +906,7 @@ function plcKit(scene) {
     else if (el.type === 'textdisp') code.push(`IF #LineRun THEN ${x('Msg')} := 1; ELSE ${x('Msg')} := 0; END_IF;   // text display: message number`);
     else if (el.type === 'display' && !el.src) code.push(`// ${el.id}: write the number to show into ${x('Val')}, e.g. a product counter`);
     else if (el.type === 'alarm' && !el.src) code.push(`// ${el.id}: set ${x('On')} for "${el.text || ''}"; ${x('Ack')} is the acknowledge button`);
+    else if (el.type === 'tank' && el.heat && el.hpwr) code.push(`// ${el.id}: write the heater power 0..27648 into ${x('HeatPwr')} from your temperature PID (PID_Compact, input: temperature transmitter)`, `${x('HeatPwr')} := 0;`);
     else if (el.type === 'tank' && el.heat) {
       const sp = el.tsp == null ? 60 : el.tsp;
       const tt = scene.els.find((t) => t.type === 'tx' && t.meas === 'temp' && A.att[t.id] && A.att[t.id].tgt === el);
@@ -940,6 +941,17 @@ function plcKit(scene) {
   for (const el of scene.els) {
     if (el.type === 'fan') code.push(`${io(el.id + '_Run')} := #LineRun;`);
     else if (el.type === 'light') code.push(`${io(el.id + '_G')} := #LineRun;`, `${io(el.id + '_Y')} := #Busy${panel ? ` OR (NOT #LineRun AND ${io(panel.id + '_EStop')})` : ''};`, `${io(el.id + '_R')} := ${panel ? `NOT ${io(panel.id + '_EStop')}` : 'FALSE'};`);
+    else if ((el.type === 'valve' && el.ctl === 'analog') || (el.type === 'pump' && el.vfd)) {
+      /* analog actuator: a simple P controller on the tank level; replace it with your PID (PID_Compact in TIA Portal) */
+      const tk = el.auto === 'fill' ? el.to : el.auto === 'drain' ? el.from : '', tank = scene.els.find((e) => e.id === tk && e.type === 'tank');
+      const out = io(el.id + (el.type === 'valve' ? '_Set' : '_Speed')), sp = Math.round(((el.lsp == null ? 60 : el.lsp) / 100) * 27648);
+      if (tank) {
+        const lv = `INT_TO_DINT(${io(tk + '_Lvl')})`, err = el.auto === 'fill' ? `${sp} - ${lv}` : `${lv} - ${sp}`;
+        code.push(`// ${el.id}: hold ${tk} at ${el.lsp == null ? 60 : el.lsp} % (P controller, gain 4). For a real loop use PID_Compact: input ${tk}_Lvl, output ${el.id}_${el.type === 'valve' ? 'Set' : 'Speed'}`,
+          `${out} := DINT_TO_INT(LIMIT(MN := 0, IN := 4 * (${err}), MX := 27648));`);
+      } else code.push(`${out} := ${el.auto === 'off' ? '0' : el.auto === 'on' ? '27648' : 'SEL(G := #LineRun, IN0 := 0, IN1 := 27648)'};`);
+      if (el.type === 'pump') code.push(`${io(el.id + '_Run')} := ${out} > 276;`);
+    }
     else if (el.type === 'valve' || el.type === 'pump') {
       const q = io(el.id + (el.type === 'valve' ? '_Open' : '_Run')), tk = (id) => scene.els.find((e) => e.id === id && e.type === 'tank');
       if ((el.auto === 'fill' && tk(el.to)) || (el.auto === 'drain' && tk(el.from))) {

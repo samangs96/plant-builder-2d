@@ -13,6 +13,9 @@ and test your program against a moving plant instead of a tag table.
 
 ![Bottling line running](docs/screenshots/01_run.png)
 
+**New here?** Read the step-by-step [tutorial](docs/TUTORIAL.md) and watch the
+[40 second video](docs/media/PlantBuilder2D_promo.mp4). Example plants are in [examples/](examples/).
+
 ## What it does
 
 - **Build** a plant by clicking parts onto conveyors. Drag, rotate, set lengths and angles.
@@ -30,6 +33,11 @@ and test your program against a moving plant instead of a tag table.
   type the address your program uses, drag a signal onto an address in the address map, or click
   "Assign free" to give the rest free addresses from a byte you choose. The same address twice,
   or an output address on a sensor, is refused.
+- **Process control.** Tanks, control valves (0-100 %), pumps with speed drives, heaters with power
+  0-100 % and level, flow, temperature and pressure transmitters: test your PID and cascade loops.
+  A sample plant shows a level-flow cascade and a temperature loop.
+- **Test every device by hand.** In Manual mode nothing moves by itself: switch any output (1/0 or a
+  number) and watch the feedback, before you write your program.
 - **Choose the signals.** Untick the ones a machine does not need, for example a robot's own
   sensor when a photo-eye does the job. Click any signal to test it (force 0/1).
 - **Run** the plant three ways: built-in demo logic, by hand (force any output), or from your

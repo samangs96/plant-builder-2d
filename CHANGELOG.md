@@ -53,6 +53,12 @@
   `--option="value"` on its command line).
 - TwinCAT: also finds older Visual Studio shells (2013, 2015).
 - Offline: the zip library is part of the app; nothing is loaded from the internet.
+- Process control: control valve 0-100 % (Set, Pos), pump speed drive (Speed, SpdAct) and heater
+  power 0-100 % (HeatPwr), so PID and cascade loops can be tested. Built-in logic runs PI loops
+  (level, level-flow cascade with a flow transmitter, temperature). New sample plant "PID and
+  cascade control".
+- Tutorial (docs/TUTORIAL.md) with screenshots, a 40 s video (docs/media) and example plants
+  (examples/).
 - Manual mode: a number output (for example a set point) takes a typed value; a Bool output
   still switches on click.
 

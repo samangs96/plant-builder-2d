@@ -225,6 +225,31 @@ if (root.PBASM) {
     ],
   };
 }
+P.pid = {
+  name: 'PID and cascade control', w: 1400, h: 760, els: [
+    { id: 'TX1', type: 'text', x: 40, y: 46, text: 'PID and cascade control', size: 26 },
+    { id: 'TX2', type: 'text', x: 40, y: 72, text: 'Level (master) gives the flow set point, flow (slave) moves the control valve. Temperature PID drives the heater power.', size: 14 },
+    { id: 'TK1', type: 'tank', x: 220, y: 420, w: 120, h: 220, cap: 3000, lvl: 0.8, liq: '#4fc3f7', heat: false, tsp: 60, hm: 0 },
+    { id: 'XV1', type: 'valve', x: 380, y: 300, a: 0, ctl: 'analog', from: 'TK1', to: 'TK2', rate: 12, auto: 'fill', lsp: 60 },
+    { id: 'PI1', type: 'pipe', x: 300, y: 300, a: 0, len: 60, by: 'XV1', liq: '#4fc3f7' },
+    { id: 'PI2', type: 'pipe', x: 400, y: 300, a: 0, len: 190, by: 'XV1', liq: '#4fc3f7' },
+    { id: 'FT1', type: 'tx', x: 380, y: 245, meas: 'flow', target: 'XV1', fmt: 's7', range: 60 },
+    { id: 'TK2', type: 'tank', x: 680, y: 420, w: 110, h: 200, cap: 1000, lvl: 0.25, liq: '#80cbc4', heat: true, hpwr: true, tsp: 55, hm: 0 },
+    { id: 'LT1', type: 'tx', x: 785, y: 360, meas: 'level', target: 'TK2', fmt: 's7', range: 0 },
+    { id: 'TT1', type: 'tx', x: 785, y: 450, meas: 'temp', target: 'TK2', fmt: 's7', range: 0 },
+    { id: 'P1', type: 'pump', x: 450, y: 600, a: 180, vfd: true, from: 'TK2', to: 'TK1', rate: 6, auto: 'line' },
+    { id: 'PI3', type: 'pipe', x: 600, y: 600, a: 180, len: 120, by: 'P1', liq: '#80cbc4' },
+    { id: 'PI4', type: 'pipe', x: 420, y: 600, a: 180, len: 120, by: 'P1', liq: '#80cbc4' },
+    { id: 'D1', type: 'display', x: 960, y: 230, label: 'LEVEL', src: 'TK2_Lvl', style: 'bar', x0: 0, x1: 27648, y0: 0, y1: 100, dec: 0, unit: '%', lo: '', hi: '' },
+    { id: 'D2', type: 'display', x: 1080, y: 230, label: 'FLOW', src: 'FT1_Val', style: 'digits', x0: 0, x1: 27648, y0: 0, y1: 60, dec: 1, unit: 'm³/h', lo: '', hi: '' },
+    { id: 'D3', type: 'display', x: 1210, y: 230, label: 'VALVE', src: 'XV1_Pos', style: 'bar', x0: 0, x1: 27648, y0: 0, y1: 100, dec: 0, unit: '%', lo: '', hi: '' },
+    { id: 'D4', type: 'display', x: 960, y: 430, label: 'TEMPERATURE', src: 'TT1_Val', style: 'gauge', x0: 0, x1: 27648, y0: 0, y1: 150, dec: 0, unit: '°C', lo: '', hi: '80' },
+    { id: 'D5', type: 'display', x: 1100, y: 430, label: 'HEATER', src: 'TK2_HeatPwr', style: 'bar', x0: 0, x1: 27648, y0: 0, y1: 100, dec: 0, unit: '%', lo: '', hi: '' },
+    { id: 'D6', type: 'display', x: 1230, y: 430, label: 'PUMP SPEED', src: 'P1_SpdAct', style: 'bar', x0: 0, x1: 27648, y0: 0, y1: 100, dec: 0, unit: '%', lo: '', hi: '' },
+    { id: 'OP1', type: 'panel', x: 1000, y: 630 },
+    { id: 'LT2', type: 'light', x: 1150, y: 630 },
+  ],
+};
 P.empty = { name: 'New plant', w: 1400, h: 760, els: [] };
 root.PB_PRESETS = P;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,223 @@
+{
+ "name": "Bottling line",
+ "w": 1400,
+ "h": 760,
+ "els": [
+  {
+   "id": "TX1",
+   "type": "text",
+   "x": 980,
+   "y": 46,
+   "text": "Bottling line",
+   "size": 26
+  },
+  {
+   "id": "TX2",
+   "type": "text",
+   "x": 980,
+   "y": 72,
+   "text": "Fill, cap, label, reject the bad ones",
+   "size": 14
+  },
+  {
+   "id": "CV1",
+   "type": "conv",
+   "x": 120,
+   "y": 300,
+   "a": 0,
+   "len": 380,
+   "speed": 80,
+   "bw": 40
+  },
+  {
+   "id": "SRC1",
+   "type": "src",
+   "x": 120,
+   "y": 300,
+   "prod": "bottle",
+   "every": 2.6,
+   "bad": 12,
+   "ctl": "auto"
+  },
+  {
+   "id": "PE1",
+   "type": "pe",
+   "x": 230,
+   "y": 300,
+   "inv": false
+  },
+  {
+   "id": "FIL1",
+   "type": "filler",
+   "x": 330,
+   "y": 300,
+   "dur": 2.4,
+   "stopper": true,
+   "tank": "TK1",
+   "vol": 1
+  },
+  {
+   "id": "CV2",
+   "type": "conv",
+   "x": 500,
+   "y": 300,
+   "a": 0,
+   "len": 260,
+   "speed": 80,
+   "bw": 40
+  },
+  {
+   "id": "CAP1",
+   "type": "capper",
+   "x": 640,
+   "y": 300,
+   "dur": 0.5,
+   "stopper": true
+  },
+  {
+   "id": "CU1",
+   "type": "curve",
+   "x": 760,
+   "y": 300,
+   "a": 0,
+   "r": 60,
+   "deg": 90,
+   "turn": "R",
+   "speed": 80,
+   "bw": 40
+  },
+  {
+   "id": "CV3",
+   "type": "conv",
+   "x": 820,
+   "y": 360,
+   "a": 90,
+   "len": 200,
+   "speed": 80,
+   "bw": 40
+  },
+  {
+   "id": "LAB1",
+   "type": "labeler",
+   "x": 820,
+   "y": 470,
+   "dur": 0.8,
+   "stopper": true
+  },
+  {
+   "id": "CU2",
+   "type": "curve",
+   "x": 820,
+   "y": 560,
+   "a": 90,
+   "r": 60,
+   "deg": 90,
+   "turn": "L",
+   "speed": 80,
+   "bw": 40
+  },
+  {
+   "id": "CV4",
+   "type": "conv",
+   "x": 880,
+   "y": 620,
+   "a": 0,
+   "len": 420,
+   "speed": 80,
+   "bw": 40
+  },
+  {
+   "id": "PE2",
+   "type": "pe",
+   "x": 1000,
+   "y": 620,
+   "inv": false
+  },
+  {
+   "id": "PSH1",
+   "type": "pusher",
+   "x": 1100,
+   "y": 620,
+   "dur": 0.25,
+   "side": "R",
+   "bin": true
+  },
+  {
+   "id": "EX1",
+   "type": "sink",
+   "x": 1300,
+   "y": 620
+  },
+  {
+   "id": "TK1",
+   "type": "tank",
+   "x": 190,
+   "y": 150,
+   "w": 70,
+   "h": 110,
+   "cap": 300,
+   "lvl": 0.6,
+   "liq": "#4fc3f7"
+  },
+  {
+   "id": "PI1",
+   "type": "pipe",
+   "x": 190,
+   "y": 0,
+   "a": 90,
+   "len": 26,
+   "by": "XV1",
+   "liq": "#4fc3f7"
+  },
+  {
+   "id": "XV1",
+   "type": "valve",
+   "x": 190,
+   "y": 50,
+   "a": 90,
+   "from": "",
+   "to": "TK1",
+   "rate": 10,
+   "auto": "fill"
+  },
+  {
+   "id": "PI2",
+   "type": "pipe",
+   "x": 190,
+   "y": 74,
+   "a": 90,
+   "len": 13,
+   "by": "XV1",
+   "liq": "#4fc3f7"
+  },
+  {
+   "id": "PI3",
+   "type": "pipe",
+   "x": 225,
+   "y": 200,
+   "a": 0,
+   "len": 89,
+   "by": "FIL1",
+   "liq": "#4fc3f7"
+  },
+  {
+   "id": "FAN1",
+   "type": "fan",
+   "x": 540,
+   "y": 150,
+   "size": 1.1
+  },
+  {
+   "id": "LT1",
+   "type": "light",
+   "x": 1000,
+   "y": 470
+  },
+  {
+   "id": "OP1",
+   "type": "panel",
+   "x": 1210,
+   "y": 470
+  }
+ ]
+}

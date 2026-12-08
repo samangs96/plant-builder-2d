@@ -2,7 +2,13 @@
    Shared by the builder page and by the exported HMI control, so it must not touch the DOM. */
 (function (root) {
 'use strict';
-const D2R = Math.PI / 180, RAW = 27648, MM = 4; /* MM = millimetres per drawing unit, for distances and heights */
+const D2R = Math.PI / 180, RAW = 27648, MM = 4;
+/* PI controller of the built-in logic, output 0..1 with anti-windup: kp per unit of error, ti in s */
+function PI(e, k, err, kp, ti, dt) {
+  const ik = k + 'I'; let i = e[ik] || 0; const p = kp * err, y = p + i;
+  if (!((y >= 1 && err > 0) || (y <= 0 && err < 0))) i += (kp / ti) * err * dt;
+  e[ik] = clamp(i, -1, 1); return clamp(p + e[ik], 0, 1);
+} /* MM = millimetres per drawing unit, for distances and heights */
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const angDiff = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
@@ -139,7 +145,7 @@ const stopOn = (el) => el.stopper !== false && !isOff(el, 'Stop');
 function sigs(el) { return sigsAll(el).filter((x) => !x.off); }
 function sigsAll(el) {
   const t = el.type, s = [];
-  const q = (n, desc) => s.push({ n, d: 'Q', t: 'Bool', desc });
+  const q = (n, desc, ty) => s.push({ n, d: 'Q', t: ty || 'Bool', desc });
   const i = (n, desc, ty) => s.push({ n, d: 'I', t: ty || 'Bool', desc });
   if (t === 'conv' || t === 'curve') { q('Run', 'Conveyor motor run'); if (el.enc) i('Enc', `Encoder, ${el.ppmm || 1} pulses per mm of belt travel (counts up, wraps like a DINT)`, 'DInt'); }
   else if (t === 'src') { if (el.ctl === 'plc') q('Feed', 'Feeder enable'); }
@@ -220,9 +226,12 @@ function sigsAll(el) {
   else if (t === 'fan') q('Run', 'Fan run');
   else if (t === 'light') { q('R', 'Red lamp'); q('Y', 'Yellow lamp'); q('G', 'Green lamp'); }
   else if (t === 'panel') { i('Start', 'Start button, NO'); i('Stop', 'Stop button, NC (0 = pressed)'); i('EStop', 'Emergency stop, NC (0 = pressed)'); }
-  else if (t === 'tank') { i('Lvl', 'Level, 0..27648 = 0..100 %', 'Int'); i('LSH', 'Level switch high, 1 at >= 90 %'); i('LSL', 'Level switch low, 1 at <= 10 %'); if (el.heat) q('Heat', 'Heater on'); }
-  else if (t === 'valve') { q('Open', 'Open command'); i('ZSO', 'Open limit switch'); i('ZSC', 'Closed limit switch'); }
-  else if (t === 'pump') { q('Run', 'Run command'); i('FB', 'Running feedback'); }
+  else if (t === 'tank') { i('Lvl', 'Level, 0..27648 = 0..100 %', 'Int'); i('LSH', 'Level switch high, 1 at >= 90 %'); i('LSL', 'Level switch low, 1 at <= 10 %'); if (el.heat) { if (el.hpwr) q('HeatPwr', 'Heater power, 0..27648 = 0..100 %', 'Int'); else q('Heat', 'Heater on'); } }
+  else if (t === 'valve') {
+    if (el.ctl === 'analog') { q('Set', 'Opening set point, 0..27648 = 0..100 %', 'Int'); i('Pos', 'Opening (position feedback), 0..27648 = 0..100 %', 'Int'); }
+    else { q('Open', 'Open command'); i('ZSO', 'Open limit switch'); i('ZSC', 'Closed limit switch'); }
+  }
+  else if (t === 'pump') { q('Run', 'Run command'); if (el.vfd) q('Speed', 'Speed set point (drive), 0..27648 = 0..100 %', 'Int'); i('FB', 'Running feedback'); if (el.vfd) i('SpdAct', 'Actual speed, 0..27648 = 0..100 %', 'Int'); }
   else if (t === 'asm') { if (root.PBASM) root.PBASM.signals(el, q, i); }
   for (const x of s) x.off = isOff(el, x.n);
   return s;
@@ -570,12 +579,15 @@ class Sim {
       return v;
     };
     for (const v of this.valves) {
-      const e = es[v.id], r = dt / 1.5; e.pos = clamp(e.pos + (Q[v.id + '_Open'] ? r : -r), 0, 1);
+      const e = es[v.id];
+      if (v.ctl === 'analog') { const r = dt / 3, tg = clamp((+Q[v.id + '_Set'] || 0) / RAW, 0, 1); e.pos += clamp(tg - e.pos, -r, r); } /* control valve: 3 s full stroke */
+      else { const r = dt / 1.5; e.pos = clamp(e.pos + (Q[v.id + '_Open'] ? r : -r), 0, 1); }
       e.q = e.pos > 0 ? move(v.from, v.to, (v.rate || 0) * e.pos * dt) / dt : 0; e.off += e.q > 0 ? 40 * dt : 0;
     }
     for (const pm of this.pumps) {
       const e = es[pm.id], on = !!Q[pm.id + '_Run'];
-      e.spin = on ? Math.min(1, e.spin + dt / 0.6) : Math.max(0, e.spin - dt / 0.8); e.fb = on && e.spin >= 1;
+      if (pm.vfd) { const tg = on ? clamp((+Q[pm.id + '_Speed'] || 0) / RAW, 0, 1) : 0; e.spin += clamp(tg - e.spin, -dt / 0.8, dt / 0.6); e.fb = on && e.spin > 0.02 && Math.abs(e.spin - tg) < 0.03; }
+      else { e.spin = on ? Math.min(1, e.spin + dt / 0.6) : Math.max(0, e.spin - dt / 0.8); e.fb = on && e.spin >= 1; }
       e.ang += 900 * e.spin * dt;
       e.q = e.spin > 0 ? move(pm.from, pm.to, (pm.rate || 0) * e.spin * dt) / dt : 0; e.off += e.q > 0 ? 40 * dt : 0;
     }
@@ -585,7 +597,7 @@ class Sim {
       else if (el.type === 'tank') {
         /* heater: first order towards 95 °C when on, back to 20 °C when off; little liquid heats up fast */
         const e = es[el.id], l = clamp(e.vol / (el.cap || 1000), 0, 1), tau = 8 + 60 * l;
-        const goal = el.heat && Q[el.id + '_Heat'] ? 95 : 20; e.temp += (goal - e.temp) * Math.min(1, dt / tau);
+        const pw = !el.heat ? 0 : el.hpwr ? clamp((+Q[el.id + '_HeatPwr'] || 0) / RAW, 0, 1) : Q[el.id + '_Heat'] ? 1 : 0, goal = 20 + 75 * pw; e.temp += (goal - e.temp) * Math.min(1, dt / tau);
       }
       else if (el.type === 'pot') { const e = es[el.id]; if (e.pdir) e.pv = clamp(e.pv + e.pdir * dt / 4, 0, 1); }
       else if (el.type === 'alarm') {
@@ -653,6 +665,8 @@ class Sim {
     if ((m.effect || 'none') === 'reject') return !!p.bad;
     return true;
   }
+  /* flow transmitter mounted on a valve or pump */
+  flowTx(el) { return this.scene.els.find((t) => t.type === 'tx' && t.meas === 'flow' && this.att[t.id] && this.att[t.id].tgt === el) || null; }
   tagVal(tag) { return tag in this.I ? this.I[tag] : tag in this.Q ? this.Q[tag] : 0; }
   /* engineering value a transmitter sends */
   txValue(el) {
@@ -821,7 +835,7 @@ class Sim {
       case 'Lvl': return Math.round(clamp(e.vol / (el.cap || 1000), 0, 1) * RAW);
       case 'LSH': return e.vol / (el.cap || 1000) >= 0.9; case 'LSL': return e.vol / (el.cap || 1000) <= 0.1;
       case 'ZSO': return e.pos > 0.98; case 'ZSC': return e.pos < 0.02;
-      case 'FB': return e.fb;
+      case 'FB': return e.fb; case 'SpdAct': return Math.round(clamp(e.spin, 0, 1) * RAW);
       case 'IsExt': return e.pos > 0.97; case 'IsRet': return e.pos < 0.03; case 'Pos': return Math.round(e.pos * RAW);
       case 'In': return el.nc ? !e.on : e.on;
       case 'P1': case 'P2': case 'P3': case 'P4': return e.sel === +s.n.slice(1) - 1;
@@ -893,7 +907,11 @@ class Sim {
       }
     }
     for (const el of this.scene.els) {
-      if (el.type === 'tank' && el.heat) { const e = es[el.id], sp = el.tsp == null ? 60 : el.tsp; if (e.temp < sp - 2) Q[el.id + '_Heat'] = true; else if (e.temp > sp + 2) Q[el.id + '_Heat'] = false; }
+      if (el.type === 'tank' && el.heat) {
+        const e = es[el.id], sp = el.tsp == null ? 60 : el.tsp;
+        if (el.hpwr) Q[el.id + '_HeatPwr'] = Math.round(PI(e, 'pT', sp - e.temp, 0.08, 40, dt) * RAW); /* PI: 8 %/°C, Ti 40 s */
+        else if (e.temp < sp - 2) Q[el.id + '_Heat'] = true; else if (e.temp > sp + 2) Q[el.id + '_Heat'] = false;
+      }
       else if (el.type === 'lamp') Q[el.id + '_On'] = run;
       else if (el.type === 'textdisp') Q[el.id + '_Msg'] = run ? 1 : 0;
       else if (el.type === 'display' && !el.src) Q[el.id + '_Val'] = this.stats.out;
@@ -925,7 +943,21 @@ class Sim {
         if (el.auto === 'fill') { const l = this.tankFrac(el.to); if (l == null) on = run; else { if (l < 0.25) e.latch = true; if (l > 0.85) e.latch = false; on = e.latch; } }
         else if (el.auto === 'drain') { const l = this.tankFrac(el.from); if (l == null) on = run; else { if (l > 0.75) e.latch = true; if (l < 0.15) e.latch = false; on = e.latch; } }
         else if (el.auto === 'line') on = run; else on = el.auto === 'on';
-        Q[el.id + (el.type === 'valve' ? '_Open' : '_Run')] = on;
+        const ana = el.type === 'valve' ? el.ctl === 'analog' : !!el.vfd;
+        if (!ana) { Q[el.id + (el.type === 'valve' ? '_Open' : '_Run')] = on; continue; }
+        /* analog: PI on the tank level (set point lsp %); a control valve with a flow transmitter runs a cascade:
+           level (master) gives the flow set point, flow (slave) moves the valve */
+        let y = el.auto === 'on' || el.auto === 'line' ? (el.auto === 'on' || run ? 1 : 0) : 0;
+        const tk = el.auto === 'fill' ? el.to : el.auto === 'drain' ? el.from : '', l = tk ? this.tankFrac(tk) : null, sp = (el.lsp == null ? 60 : el.lsp) / 100;
+        if (l != null) {
+          const err = el.auto === 'fill' ? sp - l : l - sp, ft = this.flowTx(el);
+          if (ft && el.type === 'valve') {
+            const fmax = Math.max(1, (el.rate || 0) * 3.6), fsp = PI(e, 'pL', err, 4, 60, dt) * fmax, f = this.txValue(ft);
+            y = PI(e, 'pF', (fsp - f) / fmax, 0.6, 2, dt);
+          } else y = PI(e, 'pL', err, 4, 60, dt);
+        } else if (el.auto === 'fill' || el.auto === 'drain') y = run ? 1 : 0;
+        if (el.type === 'valve') Q[el.id + '_Set'] = Math.round(y * RAW);
+        else { Q[el.id + '_Run'] = y > 0.01; Q[el.id + '_Speed'] = Math.round(y * RAW); }
       }
     }
   }
