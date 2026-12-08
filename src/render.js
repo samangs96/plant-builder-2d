@@ -66,15 +66,26 @@ class Renderer {
     const seen = new Set();
     for (const p of sim.prods) {
       let n = this.pnodes.get(p.id);
+      const long = PB.PRODUCTS[p.t] && PB.PRODUCTS[p.t].long;
       if (!n) {
-        const g = document.createElementNS(NS, 'g'), u = document.createElementNS(NS, 'use');
-        g.appendChild(u);
+        const g = document.createElementNS(NS, 'g'), u = document.createElementNS(NS, long ? 'g' : 'use'), mk = document.createElementNS(NS, 'g');
+        g.appendChild(u); g.appendChild(mk);
         if (p.bad) { const b = document.createElementNS(NS, 'use'); b.setAttribute('href', '#B-' + p.t); g.appendChild(b); }
         this.prodLayer.appendChild(g);
-        n = { g, u, key: '', tr: '' }; this.pnodes.set(p.id, n);
+        n = { g, u, mk, key: '', mkey: '', tr: '' }; this.pnodes.set(p.id, n);
+      }
+      if (long) {
+        /* a pipe: its own length and marks, turned along its conveyor */
+        const key = Math.round((p.len || 0) * 10) + '|' + JSON.stringify(p.mk || []);
+        if (n.key !== key) { n.u.innerHTML = ART.pipeBody(p.len || PB.PRODUCTS[p.t].w, p.mk); n.key = key; }
+        const tr = `translate(${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10})${p.hd ? ` rotate(${Math.round(p.hd * 10) / 10})` : ''}`;
+        if (n.tr !== tr) { n.g.setAttribute('transform', tr); n.tr = tr; }
+        seen.add(p.id); continue;
       }
       const key = p.t + '-' + p.st;
       if (n.key !== key) { n.u.setAttribute('href', '#P-' + key); n.key = key; }
+      const mkey = p.mk ? JSON.stringify(p.mk) : '';
+      if (n.mkey !== mkey) { n.mk.innerHTML = mkey ? ART.marks(p) : ''; n.mkey = mkey; }
       const tr = `translate(${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10})`;
       if (n.tr !== tr) { n.g.setAttribute('transform', tr); n.tr = tr; }
       seen.add(p.id);

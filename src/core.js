@@ -17,12 +17,14 @@ const PRODUCTS = {
   tray:   { code: 5, name: 'Food tray', w: 44, h: 24, ops: ['dose', 'close', 'label'] },
   bag:    { code: 6, name: 'Bag', w: 32, h: 44, ops: ['dose', 'close', 'label'] },
   pallet: { code: 7, name: 'Pallet', w: 66, h: 54, ops: ['load', 'wrap', 'label'] },
+  /* a long product with its own length (p.len), lying along the belt; a saw cuts it into pieces */
+  pipe:   { code: 8, name: 'Pipe', w: 240, h: 14, ops: [], long: true },
 };
 const PTYPES = Object.keys(PRODUCTS);
 const STAGES = ['empty', 'filling 1/3', 'filling 2/3', 'full', 'closed', 'labeled'];
 const OPS = { fill: [0, 3], dose: [0, 3], load: [0, 3], close: [3, 4], wrap: [3, 4], label: [4, 5] };
 /* Weight in grams: container and content when full. A closed product gets 5 g (cap or lid), a label 1 g. */
-const WEIGHT = { bottle: [350, 500], can: [15, 330], jar: [220, 380], carton: [120, 880], tray: [25, 400], bag: [8, 492], pallet: [25000, 24000] };
+const WEIGHT = { bottle: [350, 500], can: [15, 330], jar: [220, 380], carton: [120, 880], tray: [25, 400], bag: [8, 492], pallet: [25000, 24000], pipe: [1200, 0] };
 /* Inductive sensors see metal only: cans, and the metal cap or lid of a closed bottle or jar. */
 const METAL = (p) => p.t === 'can' || ((p.t === 'bottle' || p.t === 'jar') && p.st >= 4);
 const SENS = { pe: 1, prox: 1, dist: 1, vision: 1, scale: 1 };
@@ -125,6 +127,7 @@ const CAT = {
   pipe:   { name: 'Pipe', pre: 'PI', kind: 'free', rot: 1, def: { a: 0, len: 120, by: '', liq: '#4fc3f7' } },
   text:   { name: 'Text', pre: 'TX', kind: 'free', def: { text: 'Label', size: 18 } },
   pic:    { name: 'Picture', pre: 'PIC', kind: 'free', def: { w: 160, pic: null, photo: '', popt: null } },
+  asm:    { name: 'Machine from parts', pre: 'MP', kind: 'on', def: { label: 'Machine', body: { k: 'frame', x: -100, y: -200, w: 200, h: 226, color: '#546e7a' }, parts: [] } },
 };
 
 /* Signals the user turned off on an element (not wired): el.off = { Name: fixed value }.
@@ -220,6 +223,7 @@ function sigsAll(el) {
   else if (t === 'tank') { i('Lvl', 'Level, 0..27648 = 0..100 %', 'Int'); i('LSH', 'Level switch high, 1 at >= 90 %'); i('LSL', 'Level switch low, 1 at <= 10 %'); if (el.heat) q('Heat', 'Heater on'); }
   else if (t === 'valve') { q('Open', 'Open command'); i('ZSO', 'Open limit switch'); i('ZSC', 'Closed limit switch'); }
   else if (t === 'pump') { q('Run', 'Run command'); i('FB', 'Running feedback'); }
+  else if (t === 'asm') { if (root.PBASM) root.PBASM.signals(el, q, i); }
   for (const x of s) x.off = isOff(el, x.n);
   return s;
 }
@@ -385,7 +389,7 @@ class Sim {
     for (const L of this.lanes) this.laneById[L.id] = L;
     const keep = [];
     for (const p of this.prods) {
-      if (p.mode === 'push' || p.mode === 'robot') { keep.push(p); continue; }
+      if (p.mode === 'push' || p.mode === 'robot' || p.mode === 'held' || p.mode === 'fall') { keep.push(p); continue; }
       const L = p.lane && this.laneById[p.lane.id];
       if (!L || !PRODUCTS[p.t]) continue;
       p.lane = L; p.s = Math.min(p.s, L.p.len); L.prods.push(p); this.place(p); keep.push(p);
@@ -427,13 +431,17 @@ class Sim {
     this.panel = this.scene.els.find(e => e.type === 'panel') || null;
     this.robots = this.scene.els.filter(e => e.type === 'robot' && this.att[e.id]);
     this.rigs = this.scene.els.filter(e => e.type === 'rig');
+    this.asms = root.PBASM ? this.scene.els.filter(e => e.type === 'asm') : [];
+    for (const m of this.asms) root.PBASM.init(this, m, this.es[m.id]);
+    for (const L of this.lanes) L.xstops = [];
     for (const r of this.rigs) { const e = this.es[r.id]; if (!e.ax) e.ax = { X: 0, Y: 0, Z: 0 }; e.ang = e.ang || 0; e.spin = e.spin || 0; }
     for (const s of this.sig) if (s.d === 'I') this.I[s.tag] = coerce(s.t, s.tag in this.force ? this.force[s.tag] : this.readI(s));
   }
-  place(p) { const pt = p.lane.p.at(p.s); p.x = pt.x; p.y = pt.y; }
-  fp(t, h) { const d = PRODUCTS[t]; return Math.abs(Math.cos(h * D2R)) * d.w + Math.abs(Math.sin(h * D2R)) * d.h * 0.8; }
+  place(p) { const pt = p.lane.p.at(p.s); p.x = pt.x; p.y = pt.y - (p.lift || 0); if (p.len) p.hd = pt.h; }
+  /* footprint along the belt: a product type, or a product (a pipe lies along the belt with its own length) */
+  fp(t, h) { if (t && typeof t === 'object') { if (t.len > 0) return t.len; t = t.t; } const d = PRODUCTS[t]; return Math.abs(Math.cos(h * D2R)) * d.w + Math.abs(Math.sin(h * D2R)) * d.h * 0.8; }
   gap(L, a, b, s) { const h = L.p.at(s).h; return (this.fp(a, h) + this.fp(b, h)) / 2 + 2; }
-  canEnter(B, s0, t) { for (const q of B.prods) if (Math.abs(q.s - s0) < this.gap(B, q.t, t, s0)) return false; return true; }
+  canEnter(B, s0, t) { for (const q of B.prods) if (Math.abs(q.s - s0) < this.gap(B, q, t, s0)) return false; return true; }
   prodAt(L, s, tol) { let best = null, bd = tol; for (const p of L.prods) { const d = Math.abs(p.s - s); if (d <= bd) { bd = d; best = p; } } return best; }
   tol(L, s, t) { return Math.max(8, 0.45 * this.fp(t || 'bottle', L.p.at(s).h)); }
   setQ(tag, v) { if (tag in this.Q) this.Q[tag] = v; }
@@ -456,6 +464,8 @@ class Sim {
     for (const t in this.force) if (t in Q) Q[t] = this.force[t];
     for (const L of this.lanes) { L.run = !!Q[L.id + '_Run']; if (L.run) { es[L.id].off += L.el.speed * dt; if (L.el.enc) es[L.id].enc = (es[L.id].enc || 0) + L.el.speed * dt * MM * (L.el.ppmm || 1); } }
     for (const m of this.mfree) this.machineMove(m, stDef(m), es[m.id], dt);
+    for (const L of this.lanes) L.xstops = [];
+    for (const m of this.asms) root.PBASM.move(this, m, es[m.id], dt);
     for (const r of this.rigs) this.rigMove(r, es[r.id], dt);
     for (const st of this.stations) {
       const e = es[st.id], d = stDef(st);
@@ -471,8 +481,10 @@ class Sim {
     for (const src of this.srcs) {
       const e = es[src.id], L = this.att[src.id].lane; e.tm += dt;
       const feed = src.ctl === 'plc' ? !!Q[src.id + '_Feed'] : true;
-      if (feed && e.tm >= (src.every || 2) && PRODUCTS[src.prod] && this.canEnter(L, 0, src.prod)) {
-        const p = { id: this.nid++, t: src.prod, st: 0, fill: 0, prog: 0, bad: this.rnd() * 100 < (src.bad || 0), lane: L, s: 0, mode: 'lane', x: 0, y: 0 };
+      const plen = PRODUCTS[src.prod] && PRODUCTS[src.prod].long ? clamp(+src.plen || PRODUCTS[src.prod].w, 20, 3000) : 0, s0 = plen ? Math.min(plen / 2, L.p.len / 2) : 0;
+      if (feed && e.tm >= (src.every || 2) && PRODUCTS[src.prod] && this.canEnter(L, s0, plen ? { t: src.prod, len: plen } : src.prod)) {
+        const p = { id: this.nid++, t: src.prod, st: 0, fill: 0, prog: 0, bad: this.rnd() * 100 < (src.bad || 0), lane: L, s: s0, mode: 'lane', x: 0, y: 0 };
+        if (plen) p.len = plen;
         this.place(p); L.prods.push(p); this.prods.push(p); this.stats.made++; e.tm = 0;
       }
     }
@@ -484,12 +496,13 @@ class Sim {
       const v = L.el.speed, arr = L.prods.slice();
       for (let k = 0; k < arr.length; k++) {
         const p = arr[k];
-        if (p.lane !== L) continue;
+        if (p.lane !== L || p.lift > 0.5) continue;
         let tgt = p.s + v * dt;
-        for (let j = k - 1; j >= 0; j--) { const ld = arr[j]; if (ld.lane === L && !gone.has(ld)) { tgt = Math.min(tgt, ld.s - this.gap(L, ld.t, p.t, ld.s)); break; } }
+        for (let j = k - 1; j >= 0; j--) { const ld = arr[j]; if (ld.lane === L && !gone.has(ld)) { tgt = Math.min(tgt, ld.s - this.gap(L, ld, p, ld.s)); break; } }
         for (const st of L.stoppers) { const ss = this.att[st.id].s; if (es[st.id].stop && p.s <= ss + 0.5) tgt = Math.min(tgt, ss); }
+        if (L.xstops && L.xstops.length) { const hp = this.fp(p, L.p.at(p.s).h) / 2; for (const xs of L.xstops) if (p.s + hp <= xs.s + 0.5) tgt = Math.min(tgt, xs.s - hp); }
         if (tgt > L.p.len) {
-          if (L.next && this.canEnter(L.next.lane, L.next.s, p.t)) {
+          if (L.next && this.canEnter(L.next.lane, L.next.s, p)) {
             const B = L.next.lane; L.prods.splice(L.prods.indexOf(p), 1); p.lane = B; p.s = L.next.s + Math.min(1, tgt - L.p.len);
             B.prods.push(p); this.place(p); continue;
           }
@@ -507,7 +520,7 @@ class Sim {
       let landed = false;
       for (const L of this.lanes) {
         const pr = L.p.proj(p);
-        if (pr.d < L.el.bw / 2 && pr.s > 2 && pr.s < L.p.len - 2 && this.canEnter(L, pr.s, p.t)) { p.mode = 'lane'; p.lane = L; p.s = pr.s; L.prods.push(p); this.place(p); landed = true; break; }
+        if (pr.d < L.el.bw / 2 && pr.s > 2 && pr.s < L.p.len - 2 && this.canEnter(L, pr.s, p)) { p.mode = 'lane'; p.lane = L; p.s = pr.s; L.prods.push(p); this.place(p); landed = true; break; }
       }
       if (!landed) { gone.add(p); this.stats.rej++; if (es[p.by]) es[p.by].n++; }
     }
@@ -542,6 +555,7 @@ class Sim {
         }
       }
     }
+    for (const m of this.asms) root.PBASM.work(this, m, es[m.id], dt, gone);
     this.sensorStep(dt);
     for (const rb of this.robots) this.robotStep(rb, dt, gone);
     if (gone.size) {
@@ -667,7 +681,7 @@ class Sim {
         e.bl = 10 + hp * (1 - l); e.dmm = e.bl * MM; e.out = e.dmm < (el.sp || 300);
         continue;
       }
-      const L = a.lane, half = (p) => this.fp(p.t, a.h) / 2;
+      const L = a.lane, half = (p) => this.fp(p, a.h) / 2;
       if (t === 'pe' || t === 'prox') {
         let on = false;
         for (const p of L.prods) {
@@ -789,6 +803,7 @@ class Sim {
     if (SENS[el.type]) return this.readSens(s, el, e);
     if (s.n === 'Enc') { const n = Math.floor(e.enc || 0) % 4294967296; return n >= 2147483648 ? n - 4294967296 : n; }
     if (s.n === 'Cnt') return e.n || 0;
+    if (el.type === 'asm') return root.PBASM ? root.PBASM.readI(this, el, e, s) : false;
     if (el.type === 'rig') {
       if (s.n === 'M_FB') return !!e.fb;
       const A = s.n[0], v = e.ax ? e.ax[A] : 0;
@@ -861,6 +876,10 @@ class Sim {
       }
       if (d.mach && st.drive === 'double') Q[id + '_Ret'] = !Q[cmd];
     }
+    for (const m of this.asms || []) {
+      const a = this.att[m.id], r = root.PBASM.demo(this, m, es[m.id], dt, run, a && a.lane ? a.lane.id : null);
+      if (r.busy) busy = true; if (r.hold) hold[r.hold] = true;
+    }
     for (const rb of this.robots) {
       const e = es[rb.id], q = rb.id + '_Start';
       if (!run) Q[q] = false;
@@ -921,6 +940,7 @@ class Sim {
     if (t === 'machine') return { cmd: e.cmd, pos: e.pos, ang: e.ang, stop: e.stop, n: e.n };
     if (t === 'rig') { const ax = e.ax || {}; return { px: ax.X || 0, py: ax.Y || 0, pz: ax.Z || 0, ang: e.ang || 0, run: !!Q[el.id + '_M_Run'], fb: !!e.fb,
       mX: !!(Q[el.id + '_X_Plus'] || Q[el.id + '_X_Minus']), mY: !!(Q[el.id + '_Y_Plus'] || Q[el.id + '_Y_Minus']), mZ: !!(Q[el.id + '_Z_Plus'] || Q[el.id + '_Z_Minus']) }; }
+    if (t === 'asm') return root.PBASM ? root.PBASM.rs(this, el, e) : {};
     if (ST[t]) return { cmd: e.cmd, pos: e.pos, ang: e.ang, stop: e.stop, fx: e.fx, n: e.n };
     if (t === 'button') return { on: e.on, lamp: !!Q[el.id + '_Lamp'] };
     if (t === 'selector') return { sel: e.sel };

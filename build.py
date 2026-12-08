@@ -2,7 +2,7 @@
 import pathlib, sys
 root = pathlib.Path(__file__).parent
 page = (root / 'src/page.html').read_text(encoding='utf-8')
-for mod in ['core', 'tracer', 'picture', 'art', 'render', 'presets', 'hmi', 'app']:
+for mod in ['core', 'tracer', 'picture', 'art', 'asm', 'render', 'presets', 'hmi', 'app', 'asmedit']:
     f = root / 'src' / f'{mod}.js'
     code = f.read_text(encoding='utf-8') if f.exists() else ''
     assert '</script' not in code.lower(), mod + ' contains a closing script tag'

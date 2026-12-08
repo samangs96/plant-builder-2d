@@ -61,6 +61,9 @@ jobs:
       - name: Unused signal tests
         run: node test/unused_check.js
 
+      - name: Machine from parts tests
+        run: node test/asm_check.js
+
       - name: Install app dependencies
         working-directory: winapp
         run: npm ci --omit=dev

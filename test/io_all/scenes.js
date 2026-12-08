@@ -1,5 +1,7 @@
 // Test plants: the example plants plus one scene with the variants they do not use.
-require('../../src/core.js'); require('../../src/presets.js');
+require('../../src/core.js');
+{ const stub = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : stub()), apply: () => stub(), set: () => true }); if (!globalThis.document) globalThis.document = stub(); }
+require('../../src/art.js'); require('../../src/asm.js'); require('../../src/presets.js');
 const PB = globalThis.PB, P = globalThis.PB_PRESETS;
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const el = (type, id, x, y, extra) => Object.assign({ id, type, x, y }, clone(PB.CAT[type].def), extra || {});
@@ -38,7 +40,7 @@ const variants = { name: 'IO variants', w: 1500, h: 1000, els: [
   el('tx', 'FTX', 100, 650, { meas: 'flow', target: 'XVV', fmt: 's7' }),
   el('rig', 'MKV', 1200, 560, { x_on: true, y_on: true, z_on: true, apos: true, fmt: 'tc', m_rev: true, tool: 'drill', body: 'table' }),
 ] };
-const SCENES = { bottling: clone(P.bottling), packaging: clone(P.packaging), tanks: clone(P.tanks), robots: clone(P.robots), sensors: clone(P.sensors), own: clone(P.own), kit: clone(P.kit), variants };
+const SCENES = { bottling: clone(P.bottling), packaging: clone(P.packaging), tanks: clone(P.tanks), robots: clone(P.robots), sensors: clone(P.sensors), own: clone(P.own), kit: clone(P.kit), parts: clone(P.parts), variants };
 module.exports = { SCENES, PB };
 if (require.main === module) {
   const types = new Set(); let total = 0;

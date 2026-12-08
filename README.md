@@ -16,7 +16,14 @@ and test your program against a moving plant instead of a tag table.
 ## What it does
 
 - **Build** a plant by clicking parts onto conveyors. Drag, rotate, set lengths and angles.
-  Seven sample plants are included (bottling, packaging, tank farm, robot cell and more).
+  Eight sample plants are included (bottling, packaging, tank farm, robot cell, machines from
+  parts and more).
+- **Machine from parts:** put your own machine together in a separate editor. Start from a frame,
+  box, column, table, tank or a photo of your machine, then add cylinders, linear axes, motors,
+  saw blades, drills, mixers, press plates, label pads, suction cups, grippers, pop-ups, stoppers
+  and photo-eyes. Parts mount on each other (cylinder → motor → saw blade) and move together.
+  A saw really cuts a pipe into two pieces. Test the machine on a short conveyor, keep it under
+  "My machines" or share it as a file. Every part brings its own PLC signals.
 - **Signals for free.** Each part creates its I/O: Bool, Int, DInt, Real, Word, DWord, with
   addresses for the PLC tag table. Export them as CSV, TIA Portal `.xlsx`, CODESYS GVL or
   TwinCAT GVL.
@@ -32,8 +39,12 @@ and test your program against a moving plant instead of a tag table.
 - **Self-test** every signal in both directions with one click ("Test all signals").
 - **Export to the HMI:** WinCC Unified, WinCC Comfort/Advanced/Professional, CODESYS
   visualization and TwinCAT PLC HMI (visualization) screens, with the animation logic in JavaScript, VBScript or SCL.
+- **Starter PLC program** (SCL for S7-1500) with every machine's sequence, including the machines
+  you built from parts, step by step.
 - **Photo to HMI graphic:** turn a photo of a pump or a machine into a clean SVG/PNG symbol for
   WinCC, CODESYS or TwinCAT.
+
+![Machine editor: a pipe saw from parts](docs/screenshots/05_machine_editor.png)
 
 ![I/O list with PLC addresses](docs/screenshots/02_io.png)
 
@@ -97,6 +108,8 @@ The release builds are made by [GitHub Actions](.github/workflows/build.yml) fro
 - Builds are not signed yet (see above).
 - WinCC exports have been tested with TIA Portal V21; older versions may need small changes.
 - Windows only. The page in `web/` also opens in a browser, but without PLC connections.
+- Machines from parts are drawn from the side. On the HMI, a cut pipe piece still shows as a whole
+  pipe, and the HMI shows the machine's parts at their end positions, not in between.
 
 ## License
 

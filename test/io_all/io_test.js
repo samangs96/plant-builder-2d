@@ -336,6 +336,34 @@ class Agent {
             }
             await q(id + '_M_Run', false); const fb2 = await waitI(id + '_M_FB', (v) => v === false, simMs(1)); rec(id, 'M_Run = 0: M_FB = 0', fb2.ok, fb2.v);
           }
+        } else if (T === 'asm') {
+          /* machine from parts: every moving part answers on its own end positions and feedbacks */
+          for (const p of el.parts || []) {
+            const t = (n) => id + '_' + p.id + '_' + n, tm = simMs((+p.time || 0.6) * 2 + 0.6);
+            if (p.k === 'cyl') {
+              await q(Object.assign({ [t('Ext')]: true }, has(t('Ret')) ? { [t('Ret')]: false } : {}));
+              const a = await waitI(t('IsExt'), (v) => v === true, tm); const r0 = await I(t('IsRet'));
+              rec(id, `${p.id} Ext = 1: IsExt = 1, IsRet = 0`, a.ok && r0 === false, `${a.v} ${r0}`);
+              await q(Object.assign({ [t('Ext')]: false }, has(t('Ret')) ? { [t('Ret')]: true } : {}));
+              const b = await waitI(t('IsRet'), (v) => v === true, tm); rec(id, `${p.id} Ext = 0: IsRet = 1`, b.ok, b.v);
+              if (has(t('Ret'))) await q(t('Ret'), false);
+            } else if (p.k === 'ax') {
+              await q(t('Plus'), true); const a = await waitI(t('AtMax'), (v) => v === true, tm); rec(id, `${p.id} Plus: AtMax = 1`, a.ok, a.v);
+              await q({ [t('Plus')]: false, [t('Minus')]: true }); const b = await waitI(t('AtMin'), (v) => v === true, tm); rec(id, `${p.id} Minus: AtMin = 1`, b.ok, b.v);
+              await q(t('Minus'), false);
+            } else if (p.k === 'mot') {
+              await q(t('Run'), true); const a = await waitI(t('FB'), (v) => v === true, simMs(2)); rec(id, `${p.id} Run = 1: FB = 1`, a.ok, a.v);
+              await q(t('Run'), false); const b = await waitI(t('FB'), (v) => v === false, simMs(2)); rec(id, `${p.id} Run = 0: FB = 0`, b.ok, b.v);
+            } else if (p.k === 'pop') {
+              await q(t('Up'), true); const a = await waitI(t('IsUp'), (v) => v === true, tm); rec(id, `${p.id} Up = 1: IsUp = 1`, a.ok, a.v);
+              await q(t('Up'), false); const b = await waitI(t('IsDn'), (v) => v === true, tm); rec(id, `${p.id} Up = 0: IsDn = 1`, b.ok, b.v);
+            } else if (p.k === 'grp') {
+              await q(t('Close'), true); const a = await waitI(t('Closed'), (v) => v === true, tm); rec(id, `${p.id} Close = 1: Closed = 1`, a.ok, a.v);
+              await q(t('Close'), false); const b = await waitI(t('Open'), (v) => v === true, tm); rec(id, `${p.id} Close = 0: Open = 1`, b.ok, b.v);
+            } else if (p.k === 'sen') {
+              const r = await waitI(t('Out'), (v) => v === false, 2000); rec(id, `${p.id} Out = 0 with no product`, r.ok, r.v);
+            }
+          }
         } else if (T === 'robot') {
           const info = await ev((i) => { const s = window.PBAPP.sim(), a = s.att[i]; return { from: a.from && a.from.id, fromLen: a.from && a.from.p.len, to: a.lane.id, mode: s.byId[i].mode }; }, id);
           const r0 = await waitI(id + '_Ready', (v) => v === true, 2000); rec(id, 'Ready = 1 at home', r0.ok, r0.v);

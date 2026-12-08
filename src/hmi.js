@@ -27,6 +27,7 @@ const BG = { panel: 1, text: 1, button: 1, selector: 1, estop: 1, pot: 1, pic: 1
 const VALUE_OF = (el) => el.type === 'display' ? (el.src || el.id + '_Val') : el.type === 'tx' ? el.id + '_Val' : el.type === 'textdisp' ? el.id + '_Msg' : '';
 const LAYER_OF = (t) => (ART.LAYER[t] === 'top' ? 3 : 1);
 function framesFor(el, A, ptype) {
+  if (el.type === 'asm' && root.PBASM) return root.PBASM.hmiFrames(el).states;
   if (el.type === 'robot') {
     const a = A && A.att[el.id]; if (!a) return [ART.idle(el)];
     const ct = (a.from && ptype && ptype[a.from.id]) || 'carton', out = [];
@@ -207,7 +208,7 @@ function plan(scene, opt) {
   P.objs.unshift({ name: 'BG', kind: 'view', layer: 0, graphic: P.bgName, x: 0, y: 0, w: W, h: H });
   P.lists.forEach((l) => l.ent.sort((x, y) => x.v - y.v));
   /* PLC signals the animation reads */
-  P.anim = scene.els.filter((el) => ['conv', 'curve', 'fan', 'pump', 'pipe', 'light', 'tank', 'valve', 'vision'].indexOf(el.type) >= 0 && P.objs.some((o) => o.el === el && o.kind === 'gio'));
+  P.anim = scene.els.filter((el) => ['conv', 'curve', 'fan', 'pump', 'pipe', 'light', 'tank', 'valve', 'vision', 'asm'].indexOf(el.type) >= 0 && P.objs.some((o) => o.el === el && o.kind === 'gio'));
   P.objs.sort((a, b) => a.layer - b.layer);
   return P;
 }
@@ -369,7 +370,7 @@ function tickIR(P, flav) {
     body.push(IF(s.el.inv && s.el.type !== 'scale' ? `!(${plc(s.el.id + '_Out', true)})` : plc(s.el.id + '_Out', true), set));
   });
   /* frames of conveyors and process objects */
-  body.push(C('Frames of conveyors, fans, pumps, pipes, valves, lamps, tanks and cameras'));
+  body.push(C('Frames of conveyors, fans, pumps, pipes, valves, lamps, tanks, cameras and machines from parts'));
   P.anim.forEach((el, j) => {
     const t = el.type, fa = 'fa' + j, cycOn = (cond) => IF(cond, [L(fa, '1 + cy')], [L(fa, '0')]);
     body.push(L('of' + j, `@n{${el.id}_F}`, 'I'), L(fa, 'of' + j, 'I'));
@@ -380,6 +381,11 @@ function tickIR(P, flav) {
     else if (t === 'light') body.push(L(fa, '0'), IF(plc(el.id + '_R', true), [L(fa, `${fa} + 4`)]), IF(plc(el.id + '_Y', true), [L(fa, `${fa} + 2`)]), IF(plc(el.id + '_G', true), [L(fa, `${fa} + 1`)]));
     else if (t === 'tank') body.push(L(fa, `floor(${plc(el.id + '_Lvl')} * 10 / ${RAW} + 0.5)`), IF(`${fa} < 0`, [L(fa, '0')]), IF(`${fa} > 10`, [L(fa, '10')]));
     else if (t === 'vision') body.push(IF(plc(el.id + '_OK', true), [L(fa, '1')], [IF(plc(el.id + '_NOK', true), [L(fa, '2')], [L(fa, '0')])]));
+    else if (t === 'asm') {
+      /* machine from parts: tools down, carried over, motors running, pop-ups up (all inputs of a group TRUE) */
+      body.push(L(fa, '0'));
+      root.PBASM.hmiFrames(el).bits.forEach((b, i) => body.push(IF(b.tags.map((g) => plc(el.id + '_' + g, true)).join(' && '), [L(fa, `${fa} + ${1 << i}`)])));
+    }
     else if (t === 'pipe') {
       const src = el.by && P.scene.els.find((e) => e.id === el.by); let cond = null;
       if (src) cond = src.type === 'valve' ? plc(src.id + '_ZSO', true) : src.type === 'pump' ? plc(src.id + '_FB', true) : PB.stDef(src) ? plc(src.id + '_' + PB.stDef(src).cmd, true) : PB.CAT[src.type].kind === 'lane' ? plc(src.id + '_Run', true) : null;
@@ -720,6 +726,80 @@ function gvl(scene, flavour) {
 }
 
 /* PLC kit */
+/* a machine from parts in the PLC starter program: the same steps as the built-in logic (machine editor > Test) */
+function asmCode(m, A, io, vars) {
+  const AS = root.PBASM, pl = AS.plan(m), G = pl.G, id = m.id, code = [];
+  const x = (p, n) => io(id + '_' + p.id + '_' + n), name = String(m.label || '').replace(/[\r\n"]/g, ' ');
+  if (pl.kind === 'none') return [`// ${id} "${name}": machine from parts without moving parts`];
+  if (pl.kind === 'motors') return [`// ${id} "${name}" (machine from parts): its motors run with the line`, ...G.mots.map((p) => `${x(p, 'Run')} := #LineRun;`)];
+  const S = pl.steps, last = S[S.length - 1].n, sq = `#${id}_Seq`, et = `#${id}_Tmr.ET`;
+  const T = (s) => 'T#' + (Math.abs(s - Math.round(s)) < 1e-9 ? Math.round(s) + 'S' : Math.round(s * 1000) + 'MS');
+  const home = (p) => x(p, p.k === 'cyl' ? 'IsRet' : 'AtMin'), end = (p) => x(p, p.k === 'cyl' ? 'IsExt' : 'AtMax');
+  const all = (L) => (L.length ? L.join(' AND ') : 'TRUE'), any = (L) => (L.length ? (L.length > 1 ? '(' + L.join(' OR ') + ')' : L[0]) : 'FALSE');
+  const holding = any([...G.vacs.map((p) => x(p, 'OK')), ...G.grps.map((p) => x(p, 'Closed'))]);
+  const a = A.att[id], lane = a && a.lane, sen = pl.trig;
+  vars.push(`      ${id}_Seq : Int;   // step of machine ${id}`, `      ${id}_Last : Int;   // step in the last cycle`, `      ${id}_Tmr : TON_TIME;   // time in the step of ${id}`);
+  code.push(`// ${id} "${name}" (machine from parts): ${S.map((s) => s.name).join(', ')}`);
+  let trig, first = '';
+  if (sen && G.stps.length) {
+    /* after the stopper let a product go, the next one needs this long to come from the tools to the stopper */
+    const v = lane && lane.el.speed > 0 ? lane.el.speed : 80, settle = Math.min(20, Math.max(0.5, Math.round((pl.reach / v + 0.5) * 10) / 10));
+    vars.push(`      ${id}_At : TON_TIME;   // a product stands at photo-eye ${sen.id} of ${id}`);
+    code.push(`#${id}_At(IN := ${x(sen, 'Out')}, PT := T#300MS);`);
+    trig = `#${id}_At.Q AND ${et} >= ${T(settle)}`;
+  } else if (sen) {
+    vars.push(`      ${id}_Done : Bool;   // the product at photo-eye ${sen.id} is done`);
+    code.push(`IF NOT ${x(sen, 'Out')} THEN`, `    #${id}_Done := FALSE;`, 'END_IF;');
+    trig = `${x(sen, 'Out')} AND NOT #${id}_Done`; first = `            #${id}_Done := TRUE;`;
+  } else {
+    vars.push(`      ${id}_Start : Bool;   // ${id} has no photo-eye: set this from your own logic to start a cycle`);
+    trig = `#${id}_Start`; first = `            #${id}_Start := FALSE;`;
+  }
+  code.push(`#${id}_Tmr(IN := ${sq} = #${id}_Last, PT := T#1H);`, `#${id}_Last := ${sq};`, 'IF NOT #LineRun THEN', `    ${sq} := 0;`, 'END_IF;');
+  code.push(`CASE ${sq} OF`, `    0:  // wait for a product${G.stps.length ? ' at the stopper' : ''}`, `        IF #LineRun AND ${trig}${G.lin.length ? ' AND ' + all(G.lin.map(home)) : ''} THEN`);
+  if (first) code.push(first);
+  if (pl.checks.length) code.push(`            IF ${any(pl.checks.map((p) => x(p, 'Out')))} THEN   // the product reaches the tools`, `                ${sq} := ${S[0].n};`, '            ELSE   // a short rest: only let it go', `                ${sq} := ${last};`, '            END_IF;');
+  else code.push(`            ${sq} := ${S[0].n};`);
+  code.push('        END_IF;');
+  S.forEach((s, k) => {
+    const next = k === S.length - 1 ? 0 : S[k + 1].n;
+    let c;
+    if (s.w === 'pops') c = all(G.pops.map((p) => x(p, 'IsUp')));
+    else if (s.w === 'mots') c = all(G.mots.map((p) => x(p, 'FB')));
+    else if (s.w === 'Vout') c = all(G.V.map(end)); else if (s.w === 'Vhome') c = all(G.V.map(home));
+    else if (s.w === 'Hout') c = all(G.H.map(end)); else if (s.w === 'Hhome') c = all(G.H.map(home));
+    else if (s.w === 'grip') c = holding;
+    if (s.w === 'time') c = `${et} >= ${T(s.t)}`;
+    else if (s.w === 'release') c = (G.pops.length ? all(G.pops.map((p) => x(p, 'IsDn'))) + ' AND ' : '') + `${et} >= ${T(s.t)}`;
+    else c = `${c} OR ${et} >= ${T(s.t)}`;
+    code.push(`    ${s.n}: // ${s.name}`, `        IF ${c} THEN`);
+    if (s.branch) code.push(`            IF ${holding} THEN`, `                ${sq} := ${next};`, '            ELSE', `                ${sq} := ${last};`, '            END_IF;');
+    else code.push(`            ${sq} := ${next};`);
+    code.push('        END_IF;');
+  });
+  code.push('END_CASE;');
+  /* the outputs follow from the step */
+  const inS = (f) => {
+    const ns = S.filter(f).map((s) => s.n); if (!ns.length) return 'FALSE';
+    if (ns.length === 1) return `${sq} = ${ns[0]}`;
+    const ix = ns.map((n) => S.findIndex((s) => s.n === n)), run = ix.every((v, i) => !i || v === ix[i - 1] + 1);
+    return run ? `(${sq} >= ${ns[0]} AND ${sq} <= ${ns[ns.length - 1]})` : '(' + ns.map((n) => `${sq} = ${n}`).join(' OR ') + ')';
+  };
+  code.push(`// ${id}: outputs from the step`);
+  for (const p of G.pops) code.push(`${x(p, 'Up')} := ${inS((s) => s.st.pops)};`);
+  for (const p of G.mots) code.push(`${x(p, 'Run')} := ${inS((s) => s.st.mots)};`);
+  for (const p of G.lin) {
+    const o = inS((s) => (G.V.includes(p) ? s.st.V : s.st.H));
+    if (p.k === 'cyl') { code.push(`${x(p, 'Ext')} := ${o};`); if (p.drive === 'double') code.push(`${x(p, 'Ret')} := NOT ${o.startsWith('(') ? o : '(' + o + ')'};`); }
+    else code.push(`${x(p, 'Plus')} := ${o} AND NOT ${x(p, 'AtMax')};`, `${x(p, 'Minus')} := NOT ${o.startsWith('(') ? o : '(' + o + ')'} AND NOT ${x(p, 'AtMin')};`);
+  }
+  for (const p of G.vacs) code.push(`${x(p, 'On')} := ${inS((s) => s.st.tools)};`);
+  for (const p of G.grps) code.push(`${x(p, 'Close')} := ${inS((s) => s.st.tools)};`);
+  for (const p of G.stps) code.push(`${x(p, 'Stop')} := NOT (${sq} = ${last} AND ${et} < ${T(AS.PULSE)});   // down for a moment to let the product go`);
+  code.push(`IF ${sq} <> 0 THEN`, '    #Busy := TRUE;', 'END_IF;');
+  if (!G.stps.length && lane) code.push(`IF ${sq} <> 0 AND ${sq} <> ${last} THEN   // no stopper: ${lane.id} stops while ${id} works`, `    #Hold_${lane.id} := TRUE;`, 'END_IF;');
+  return code;
+}
 function plcKit(scene) {
   const sigs = PB.allSignals(scene), A = PB.analyze(scene);
   let db = `DATA_BLOCK "PlantIO"\r\n{ S7_Optimized_Access := 'TRUE' }\r\nVERSION : 0.1\r\nNON_RETAIN\r\n   STRUCT \r\n      HmiTick : Int;   // counts up every 100 ms, drives the HMI animation\r\n`;
@@ -745,6 +825,9 @@ function plcKit(scene) {
   const holdLanes = new Set();
   const onLane = (e) => PB.stDef(e) && A.att[e.id] && A.att[e.id].lane;
   for (const st of scene.els.filter(onLane)) if (!PB.stopOn(st) || PB.stDef(st).kind === 'push') holdLanes.add(A.att[st.id].lane.id);
+  /* machines from parts without a stopper stop their conveyor while they work */
+  const AS = root.PBASM, asms = AS ? scene.els.filter((e) => e.type === 'asm') : [];
+  for (const m of asms) { const pl = AS.plan(m), a = A.att[m.id]; if (pl.kind === 'cycle' && !pl.G.stps.length && a && a.lane) holdLanes.add(a.lane.id); }
   for (const l of holdLanes) { vars.push(`      Hold_${l} : Bool;   // ${l} stopped for a station`); code.push(`#Hold_${l} := FALSE;`); }
   code.push('');
   /* analog sensors: scale the raw value into mm or g, as you would in a real program */
@@ -789,6 +872,7 @@ function plcKit(scene) {
     if (dbl) code.push(`${io(id + '_Ret')} := NOT ${cmd};   // double-acting: retract whenever not extending`);
     code.push('');
   }
+  for (const m of asms) code.push(...asmCode(m, A, io, vars), '');
   /* operator devices, displays and process extras */
   for (const el of scene.els) {
     const x = (n) => io(el.id + '_' + n);
@@ -952,7 +1036,7 @@ function cwcFiles(P, guid, ver) {
   requestAnimationFrame(frame);
 })();
 `;
-  const js = `/* PlantMimic, generated by Plant Builder 2D v0.4 for "${sc.name.replace(/\*\//g, '')}". */\n` + mod('mod-core') + '\n' + mod('mod-art') + '\n' + mod('mod-render') + '\n' + main;
+  const js = `/* PlantMimic, generated by Plant Builder 2D v0.4 for "${sc.name.replace(/\*\//g, '')}". */\n` + mod('mod-core') + '\n' + mod('mod-art') + '\n' + mod('mod-asm') + '\n' + mod('mod-render') + '\n' + main;
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>

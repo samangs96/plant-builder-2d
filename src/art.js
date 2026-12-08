@@ -169,10 +169,29 @@ function prod(type, st, bad, uid) {
     m += R(-33, 23, 66, 3, '#d7a56b', 1, S(1.2));
     if (st >= 4) m += R(-34, -23, 68, 38, '#e3f2fd', 3, 'fill-opacity=".45" stroke="#90caf9" stroke-width="1.5"') + `<path d="M-30,-10 L-10,-22 M-30,6 L4,-20 M-14,12 L20,-14 M8,12 L30,-4" stroke="#fff" stroke-width="2" opacity=".75"/>`;
     if (st >= 5) m += R(12, -9, 16, 12, '#fff', 0, S(1)) + R(14, -6, 12, 2, OL) + R(14, -2, 9, 1.5, OL);
-  }
+  } else if (type === 'pipe') m += pipeBody(d.w, null);
   if (bad) m += badMark(type);
   return m;
 }
+/* a pipe lying along +x, centred, with its marks (holes, labels, presses, cuts) */
+function pipeBody(len, mk) {
+  const L = Math.max(4, len), r = 7;
+  let m = `<ellipse cx="0" cy="${r + 2}" rx="${f(L / 2 + 2)}" ry="2.4" fill="rgba(0,0,0,.16)"/>` + R(-L / 2, -r, L, 2 * r, '#b0bec5', 0, S(1.6)) + R(-L / 2, -r + 2.5, L, 3, '#eceff1', 0, 'opacity=".8"') +
+    `<ellipse cx="${f(-L / 2)}" cy="0" rx="2.6" ry="${r}" fill="#78909c" ${S(1.3)}/><ellipse cx="${f(L / 2)}" cy="0" rx="2.6" ry="${r}" fill="#546e7a" ${S(1.3)}/><ellipse cx="${f(L / 2)}" cy="0" rx="1.2" ry="${r - 3}" fill="#263238"/>`;
+  for (const k of mk || []) m += markSVG(k, true);
+  return m;
+}
+/* marks a machine from parts left on a product; u = place along the product */
+function markSVG(k, long) {
+  const u = +k.u || 0, y = long ? 0 : -6;
+  if (k.k === 'hole') return `<circle cx="${f(u)}" cy="${f(y)}" r="2.6" fill="#263238" stroke="#eceff1" stroke-width="1"/>`;
+  if (k.k === 'label') return R(u - 7, y - 5, 14, 10, '#fff176', 1, S(0.8)) + R(u - 5, y - 2, 10, 1.6, OL) + R(u - 5, y + 1, 7, 1.4, OL);
+  if (k.k === 'press') return `<path d="M${f(u - 6)},${f(y - 6)} q6,5 12,0" fill="none" stroke="#263238" stroke-width="1.6"/>`;
+  if (k.k === 'cut') return `<path d="M${f(u - 2)},${f(y - 9)} L${f(u + 2)},${f(y + 9)}" stroke="#d50000" stroke-width="2"/>`;
+  return '';
+}
+/* overlay of the marks on an upright product */
+function marks(p) { let m = ''; for (const k of p.mk || []) m += markSVG(k, false); return m; }
 
 /* ---------- elements ---------- */
 function arcPt(cx, cy, r, a) { return [f(cx + r * Math.cos(a)), f(cy + r * Math.sin(a))]; }
@@ -653,5 +672,5 @@ function badMark(type) {
   return `<g transform="translate(${f(d.w / 2 - 2)},${f(-d.h / 2 + 4)})"><circle r="5.5" fill="#ff1744" ${S(1.5)}/>${R(-1, -3.6, 2, 4.4, '#fff')}<circle cy="2.7" r="1.1" fill="#fff"/></g>`;
 }
 
-root.ART = { OL, f, esc, DY, at, prod, badMark, DRAW, LAYER, place, idle, element, gateFor, frames, dyn };
+root.ART = { OL, f, esc, DY, at, prod, badMark, pipeBody, marks, DRAW, LAYER, place, idle, element, gateFor, frames, dyn };
 })(typeof window !== 'undefined' ? window : globalThis);

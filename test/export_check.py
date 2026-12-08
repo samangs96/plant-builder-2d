@@ -100,6 +100,9 @@ with sync_playwright() as p:
     p2.on('pageerror', lambda e: e2.append(str(e)))
     p2.goto((cdir / 'index.html').as_uri()); p2.wait_for_timeout(4000)
     np = p2.evaluate("() => document.querySelectorAll('.L-prod > g').length")
+    for _ in range(8):   # feeders with a long interval make their first product later
+        if np: break
+        p2.wait_for_timeout(1000); np = p2.evaluate("() => document.querySelectorAll('.L-prod > g').length")
     check(not e2 and np > 0, f'Custom Web Control runs standalone (products {np}, errors {e2[:2]})')
     p2.set_viewport_size({'width': 900, 'height': 500}); p2.wait_for_timeout(500)
     p2.screenshot(path=str(out / f'cwc_{preset}.png'))

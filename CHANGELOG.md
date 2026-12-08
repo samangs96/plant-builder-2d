@@ -21,4 +21,16 @@
   format ({I} or {F2}) and a unit; number displays and transmitters show their value on their own
   readout; indicator groups no longer land on other machines. A rebuild upgrades older screens.
 
+- Machine from parts: a new editor window. A body (frame, box, column, table, tank, or a photo of
+  your machine) and parts: cylinder, linear axis, motor, saw blade, drill, mixer, press plate,
+  label pad, suction cup, gripper, pop-up, stopper and photo-eye. Parts mount on each other and
+  move together; each brings its PLC signals (`MACHINE_PART_Signal`). Test the machine on a short
+  conveyor (built-in cycle or by hand), keep it under "My machines", or save it as a
+  `.machine.json` file. Seven ready machines to start from (pipe saw, drill, press, labeler,
+  pick and place, lift and stamp, mixer) and a new sample plant.
+- New product: pipe. It lies along the conveyor, its length is set at the feeder, and a saw cuts it
+  into two real pieces.
+- The starter PLC program runs machines from parts with the same steps as the built-in logic, and
+  the HMI export shows their parts moving (graphic list driven by the end positions).
+
 Earlier versions (v0.2 to v0.5.9) were private test builds.

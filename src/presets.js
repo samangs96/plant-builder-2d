@@ -204,6 +204,27 @@ P.kit = {
     { id: 'LT1', type: 'light', x: 940, y: 330 },
   ],
 };
+/* machines from parts: built in the machine editor from cylinders, an axis, motors, tools and sensors */
+if (root.PBASM) {
+  const M = (id, x, y, k) => Object.assign({ id, type: 'asm', x, y }, root.PBASM.TPL[k].make());
+  P.parts = {
+    name: 'Machines from parts (saw, pick and place)', w: 1400, h: 760, els: [
+      { id: 'TX1', type: 'text', x: 960, y: 46, text: 'Machines from parts', size: 26 },
+      { id: 'TX2', type: 'text', x: 960, y: 72, text: 'Cut pipes to length, move bottles, mix', size: 14 },
+      { id: 'CV1', type: 'conv', x: 60, y: 300, a: 0, len: 900, speed: 60, bw: 40 },
+      { id: 'SRC1', type: 'src', x: 60, y: 300, prod: 'pipe', plen: 330, every: 9, bad: 0, ctl: 'auto' },
+      { id: 'SNK1', type: 'sink', x: 960, y: 300 },
+      M('MP1', 420, 300, 'saw'),
+      { id: 'CV2', type: 'conv', x: 60, y: 640, a: 0, len: 900, speed: 60, bw: 40 },
+      { id: 'SRC2', type: 'src', x: 60, y: 640, prod: 'bottle', every: 5, bad: 0, ctl: 'auto' },
+      { id: 'SNK2', type: 'sink', x: 960, y: 640 },
+      M('MP2', 300, 640, 'pick'),
+      M('MP3', 1160, 330, 'mixer'),
+      { id: 'OP1', type: 'panel', x: 1180, y: 560 },
+      { id: 'LT1', type: 'light', x: 1300, y: 560 },
+    ],
+  };
+}
 P.empty = { name: 'New plant', w: 1400, h: 760, els: [] };
 root.PB_PRESETS = P;
 })(typeof window !== 'undefined' ? window : globalThis);

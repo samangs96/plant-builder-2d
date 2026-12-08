@@ -24,7 +24,7 @@ const FMT = F('fmt', 'Analog value', 'sel', ['s7', 'tc', 'eng', 'real']);
 const PROPS = {
   conv: [F('len', 'Length', 'num', 20, 4000, 10), ANG, F('speed', 'Speed (px/s)', 'num', 0, 400, 5), F('bw', 'Belt width', 'num', 20, 140, 2), ENC, ENCP],
   curve: [F('turn', 'Turn', 'sel', ['R', 'L']), F('deg', 'Sweep (°)', 'sel', [45, 90, 135, 180]), F('r', 'Radius', 'num', 30, 400, 5), F('a', 'Start angle (°)', 'num', -360, 360, 5), F('speed', 'Speed (px/s)', 'num', 0, 400, 5), F('bw', 'Belt width', 'num', 20, 140, 2), ENC, ENCP],
-  src: [F('prod', 'Product', 'sel', PB.PTYPES), F('every', 'One every (s)', 'num', 0.3, 60, 0.1), F('bad', 'Defective (%)', 'num', 0, 100, 1), F('ctl', 'Feeder', 'sel', ['auto', 'plc'])],
+  src: [F('prod', 'Product', 'sel', PB.PTYPES), W(F('plen', 'Pipe length', 'num', 20, 3000, 10), (el) => !!(PB.PRODUCTS[el.prod] && PB.PRODUCTS[el.prod].long)), F('every', 'One every (s)', 'num', 0.3, 60, 0.1), F('bad', 'Defective (%)', 'num', 0, 100, 1), F('ctl', 'Feeder', 'sel', ['auto', 'plc'])],
   sink: [F('cnt', 'Product counter (Cnt, DINT)', 'bool')],
   pe: [F('kind', 'Type', 'sel', ['diffuse', 'retro', 'through']), F('laser', 'Laser light', 'bool'), NC, FAULT],
   prox: [F('sense', 'Type', 'sel', ['inductive', 'capacitive']), NC, FAULT],
@@ -48,6 +48,7 @@ const PROPS = {
   pipe: [F('len', 'Length', 'num', 5, 4000, 5), ANG, F('by', 'Flows when', 'ref', 'active'), F('liq', 'Liquid', 'color')],
   text: [F('text', 'Text', 'text'), F('size', 'Size', 'num', 8, 96, 1)],
   pic: [F('w', 'Width', 'num', 20, 3000, 5)],
+  asm: [F('label', 'Name on the machine', 'text')],
   rig: [F('label', 'Name on the machine', 'text'),
     F('body', 'Under the tool', 'sel', ['tank', 'table', 'none'], { tank: 'Vessel / tank (mixer)', table: 'Work table (cut, drill)', none: 'Nothing (open frame)' }),
     F('m_on', 'Motor with tool', 'bool'),
@@ -94,7 +95,7 @@ const LBL = { diffuse: 'Diffuse (light back from the product)', retro: 'Retro-re
   move: 'Pick and place', palletize: 'Palletize onto pallet', assemble: 'Assemble a part', R: 'Right', L: 'Left', auto: 'Always on', plc: 'PLC (Feed signal)', fill: 'Fill "to" tank 25–85 %', drain: 'Drain "from" tank 75–15 %', line: 'Run with the line', on: 'Always open/on', off: 'Always closed/off' };
 const mainQ = (el) => (el.type === 'machine' ? PB.stDef(el).cmd : el.type === 'lamp' || (el.type === 'alarm' && !el.src) ? 'On' : MAIN[el.type]);
 const MAIN = { rig: 'M_Run', robot: 'Start', conv: 'Run', curve: 'Run', fan: 'Run', valve: 'Open', pump: 'Run', src: 'Feed', filler: 'Fill', doser: 'Dose', palletizer: 'Load', capper: 'Down', wrapper: 'Wrap', labeler: 'Lab', pusher: 'Push' };
-const GROUPS = [['Conveyors', ['conv', 'curve']], ['Flow', ['src', 'sink']], ['Build your own', ['machine', 'rig']], ['Stations', ['filler', 'doser', 'capper', 'labeler', 'palletizer', 'wrapper', 'pusher']], ['Robots', ['robot']],
+const GROUPS = [['Conveyors', ['conv', 'curve']], ['Flow', ['src', 'sink']], ['Build your own', ['asm', 'machine', 'rig']], ['My machines', []], ['Stations', ['filler', 'doser', 'capper', 'labeler', 'palletizer', 'wrapper', 'pusher']], ['Robots', ['robot']],
   ['Sensors', ['pe', 'prox', 'dist', 'vision', 'scale']], ['Transmitters', ['tx:temp', 'tx:press', 'tx:flow', 'tx:level']],
   ['Operator', ['button', 'selector', 'estop', 'pot', 'lamp', 'panel', 'light']], ['Displays', ['display', 'textdisp', 'alarm']],
   ['Process', ['tank', 'valve', 'pump', 'pipe', 'fan']], ['Other', ['text', 'pic']]];
@@ -117,7 +118,9 @@ function normalize(sc) {
     if (!e || !PB.CAT[e.type]) continue;
     let id = /^[A-Za-z][A-Za-z0-9]{0,15}$/.test(e.id) && !seen.has(String(e.id).toUpperCase()) ? e.id : PB.newId(out, e.type);
     seen.add(id.toUpperCase());
-    out.els.push(Object.assign(clone(PB.CAT[e.type].def), e, { id, x: +e.x || 0, y: +e.y || 0 }));
+    const ne = Object.assign(clone(PB.CAT[e.type].def), e, { id, x: +e.x || 0, y: +e.y || 0 });
+    if (ne.type === 'asm' && window.PBASM) window.PBASM.clean(ne);
+    out.els.push(ne);
   }
   return out;
 }
@@ -189,6 +192,8 @@ function viewCenter() {
 
 /* ---------- palette ---------- */
 function thumb(t) {
+  if (String(t).startsWith('my:')) { const m = myMachines()[+t.slice(3)]; return m ? ART.element(Object.assign({ id: 'TMY', type: 'asm', x: 0, y: 0 }, m), null, {}) : ''; }
+  if (t === 'asm' && window.PBASM) return ART.element(window.PBASM.clean(Object.assign({ id: 'TMP1', type: 'asm', x: 0, y: 0 }, window.PBASM.TPL.saw.make())), null, {});
   const { type, extra: sub } = ptype(t);
   const extra = Object.assign({ conv: { len: 70 }, curve: { r: 34, bw: 26 }, pipe: { len: 60 }, tank: { w: 44, h: 64, lvl: 0.6 }, text: { text: 'Aa', size: 30 }, robot: { reach: 70 } }[type] || {}, sub);
   const el = Object.assign(clone(PB.CAT[type].def), { id: 'T' + type + '1', type, x: 0, y: 0 }, extra);
@@ -202,28 +207,110 @@ function buildPalette() {
   const meas = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   meas.setAttribute('style', 'position:absolute;left:-9999px;top:0;width:200px;height:200px'); document.body.appendChild(meas);
   let h = '';
-  for (const [g, types] of GROUPS) {
+  const mine = myMachines();
+  for (const [g, types0] of GROUPS) {
+    const types = g === 'My machines' ? mine.map((m, i) => 'my:' + i) : types0;
+    if (!types.length) continue;
     h += `<h4>${g}</h4>`;
     for (const t of types) {
       meas.innerHTML = `<g>${thumb(t)}</g>`;
       const b = meas.firstChild.getBBox(), pad = 4, s = Math.max(b.width, b.height) + pad * 2;
       const vb = `${ART.f(b.x + b.width / 2 - s / 2)} ${ART.f(b.y + b.height / 2 - s / 2)} ${ART.f(s)} ${ART.f(s)}`;
-      const pt = ptype(t), nm = pt.type === 'tx' ? PB.TX[pt.extra.meas].name + ' transmitter' : PB.CAT[pt.type].name;
-      h += `<button class="pi" draggable="true" data-type="${t}" title="Click to add. If a conveyor is selected, it is added to that conveyor."><svg viewBox="${vb}">${meas.firstChild.innerHTML}</svg><span>${nm}</span></button>`;
+      const my = t.startsWith('my:'), pt = my ? null : ptype(t);
+      const nm = my ? esc(mine[+t.slice(3)].name) : pt.type === 'tx' ? PB.TX[pt.extra.meas].name + ' transmitter' : PB.CAT[pt.type].name;
+      const tip = t === 'asm' ? 'Build a machine from parts (opens the machine editor)' : my ? 'Your machine. Click to add it. Right-click to edit or remove it.' : 'Click to add. If a conveyor is selected, it is added to that conveyor.';
+      h += `<button class="pi" draggable="true" data-type="${esc(t)}" title="${tip}"><svg viewBox="${vb}">${meas.firstChild.innerHTML}</svg><span>${nm}</span></button>`;
     }
   }
   meas.remove();
   $('palette').innerHTML = h;
   for (const b of $('palette').querySelectorAll('.pi')) {
-    b.onclick = () => { if (mode !== 'edit') setMode('edit'); if (b.dataset.type === 'pic') openPic(null); else addEl(b.dataset.type); };
-    b.ondragstart = (ev) => { ev.dataTransfer.setData('text/plain', b.dataset.type); };
+    const t = b.dataset.type;
+    b.onclick = () => {
+      if (t === 'asm') { if (window.PBASMEDIT) window.PBASMEDIT.open(null); return; }
+      if (mode !== 'edit') setMode('edit');
+      if (t === 'pic') openPic(null); else if (t.startsWith('my:')) addMine(+t.slice(3)); else addEl(t);
+    };
+    if (t.startsWith('my:')) b.oncontextmenu = (ev) => { ev.preventDefault(); myMenu(+t.slice(3), ev); };
+    b.ondragstart = (ev) => { ev.dataTransfer.setData('text/plain', t); };
   }
 }
 svg.addEventListener('dragover', (ev) => ev.preventDefault());
 svg.addEventListener('drop', (ev) => {
   ev.preventDefault(); const t = ev.dataTransfer.getData('text/plain');
+  if (t === 'asm') { if (window.PBASMEDIT) window.PBASMEDIT.open(null, toWorld(ev)); return; }
+  if (t.startsWith('my:')) { if (mode !== 'edit') setMode('edit'); addMine(+t.slice(3), toWorld(ev)); return; }
   if (PB.CAT[ptype(t).type]) { if (mode !== 'edit') setMode('edit'); addEl(t, toWorld(ev)); }
 });
+/* "My machines": machines from parts the user keeps (browser storage of this app) */
+const MYKEY = 'pb2.machines.v1';
+function myMachines() {
+  let L = []; try { L = JSON.parse(localStorage.getItem(MYKEY) || '[]'); } catch (e) { L = []; }
+  if (!Array.isArray(L) || !window.PBASM) return [];
+  return L.filter((m) => m && typeof m === 'object').slice(0, 60).map((m) => Object.assign(window.PBASM.clean({ label: m.label, body: m.body, parts: m.parts }), { name: String(m.name || m.label || 'Machine').slice(0, 40), prod: PB.PRODUCTS[m.prod] ? m.prod : '' }));
+}
+function saveMine(m) {
+  const L = myMachines().filter((x) => x.name.toLowerCase() !== String(m.name).toLowerCase());
+  L.unshift(m);
+  try { localStorage.setItem(MYKEY, JSON.stringify(L.slice(0, 60))); } catch (e) { alertNote('Could not keep it: ' + e.message); return false; }
+  buildPalette(); return true;
+}
+/* a small text question (window.prompt does not exist in the Windows app) */
+function askText(title, v) {
+  return new Promise((res) => {
+    const d = $('dlgAsk'), inp = $('askV'); let out = null;
+    $('askT').textContent = title; inp.value = v || '';
+    $('askOk').onclick = () => { out = inp.value.trim(); d.close(); };
+    $('askNo').onclick = () => d.close();
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('askOk').click(); } };
+    d.onclose = () => res(out);
+    d.showModal(); inp.focus(); inp.select();
+  });
+}
+function myMenu(i, ev) {
+  const m = myMachines()[i]; if (!m) return;
+  let box = $('myMenu');
+  if (!box) { box = document.createElement('div'); box.id = 'myMenu'; box.className = 'ctxm'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="small mut" style="padding:4px 10px">${esc(m.name)}</div><button data-a="add">Add to plant</button><button data-a="edit">Edit…</button><button data-a="ren">Rename…</button><button data-a="del" style="color:#c62828">Remove from My machines</button>`;
+  box.style.left = Math.min(ev.clientX, window.innerWidth - 230) + 'px'; box.style.top = Math.min(ev.clientY, window.innerHeight - 170) + 'px'; box.hidden = false;
+  const close = () => { box.hidden = true; document.removeEventListener('pointerdown', away, true); };
+  const away = (e) => { if (!box.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+  box.onclick = async (e) => {
+    const a = e.target.closest('[data-a]'); if (!a) return; close();
+    const L = myMachines(), k = a.dataset.a;
+    if (k === 'add') addMine(i);
+    else if (k === 'edit' && window.PBASMEDIT) window.PBASMEDIT.open(null, null, m);
+    else if (k === 'ren') {
+      const n = ((await askText('New name for this machine', m.name)) || '').slice(0, 40);
+      if (n && n !== m.name) { const M = myMachines(); if (M[i]) { M[i].name = n; try { localStorage.setItem(MYKEY, JSON.stringify(M)); } catch (er) { /* ok */ } buildPalette(); } }
+    } else if (k === 'del' && window.confirm(`Remove "${m.name}" from My machines? Machines already in your plants stay.`)) {
+      L.splice(i, 1); try { localStorage.setItem(MYKEY, JSON.stringify(L)); } catch (er) { /* ok */ } buildPalette();
+    }
+  };
+}
+function addMine(i, at) { const m = myMachines()[i]; if (m) addAsm({ label: m.label, body: m.body, parts: m.parts }, at); }
+/* a machine from parts into the plant: on the selected conveyor, or where it was dropped */
+function addAsm(data, at) {
+  if (mode !== 'edit') setMode('edit');
+  pushUndo();
+  const L = sel && sim.laneById[sel];
+  let x, y;
+  if (at) { x = snap(at.x); y = snap(at.y); const s = laneSnap('asm', at); if (s) { x = s.x; y = s.y; } }
+  else {
+    /* a straight conveyor: the machine is drawn from the side, so a curve does not suit it */
+    const c = L ? L.p.at(L.p.len / 2) : viewCenter();
+    let f = L ? freeSpot(c, L) : null;
+    if (!f && !L) for (const S of sim.lanes) { if (S.el.type !== 'conv' || S.el.a % 180) continue; const q = freeSpot(c, S); if (q && (!f || q.d < f.d)) f = q; }
+    if (!f && !L) f = freeSpot(c);
+    x = f ? f.x : snap(c.x); y = f ? f.y : snap(c.y);
+  }
+  const el = PB.make(scene, 'asm', x, y, JSON.parse(JSON.stringify({ label: data.label, body: data.body, parts: data.parts })));
+  window.PBASM.clean(el);
+  el.x = Math.round(x * 10) / 10; el.y = Math.round(y * 10) / 10;
+  scene.els.push(el); sel = el.id; rebuild(); changed();
+  return el;
+}
 function laneSnap(type, p) {
   const k = PB.CAT[type].kind; let best = null, bd = 40;
   for (const L of sim.lanes) {
@@ -450,7 +537,9 @@ function renderProps() {
   const cat = PB.CAT[el.type], a = sim.att[el.id], k = cat.kind;
   let info = '';
   if (k === 'on' || k === 'start' || k === 'end') info = a ? (a.tank ? `On top of ${esc(a.tank.id)}: measures the level` : `On ${esc(a.lane.id)} at ${Math.round(a.s)} px`)
+    : el.type === 'asm' ? 'Stands free (not on a conveyor). Its tools still work on products that come under them.'
     : `<span style="color:#c62828">Not on a conveyor${el.type === 'dist' ? ' or a tank' : ''}. Drag it onto one.</span>`;
+  if (el.type === 'asm') info = info.replace(/\.?$/, '.') + ` ${(el.parts || []).length} parts.`;
   if (k === 'lane') { const L = sim.laneById[el.id]; info = `Length ${Math.round(L.p.len)} px. ` + (L.next ? `Feeds ${esc(L.next.lane.id)}.` : L.sink ? `Ends in ${esc(L.sink.id)}.` : 'Open end: products stop there.'); }
   if (el.type === 'robot') {
     if (!a) info = '<span style="color:#c62828">No conveyor within reach. Move it next to the conveyors.</span>';
@@ -468,6 +557,7 @@ function renderProps() {
   if (k === 'lane' || cat.rot) h += '<button data-act="rl" title="Rotate −90° (Shift+R)">⟲ 90°</button><button data-act="rr" title="Rotate +90° (R)">⟳ 90°</button><button data-act="r-15">−15°</button><button data-act="r15">+15°</button>';
   if (el.type === 'curve') h += '<button data-act="flip">Flip turn</button>';
   if (el.type === 'pic') h += '<button data-act="pic" class="pri">Edit picture…</button>';
+  if (el.type === 'asm') h += '<button data-act="asm" class="pri">Edit machine…</button>';
   if (el.type === 'button') h += '<span class="small mut" style="width:100%">Quick setup:</span><button data-act="bp:START">Start (green, NO)</button><button data-act="bp:STOP">Stop (red, NC)</button><button data-act="bp:RESET">Reset (blue, NO)</button><button data-act="bp:ACK">Acknowledge (white, NO)</button><button data-act="bp:MODE">Latching (yellow, NO)</button>';
   if (k === 'lane') h += '<button data-act="addc">+ Conveyor</button><button data-act="addr">+ Curve right</button><button data-act="addl">+ Curve left</button>';
   h += '<button data-act="dup">Duplicate</button><button data-act="del" style="color:#c62828">Delete</button></div>';
@@ -500,6 +590,7 @@ function renderProps() {
     else if (act === 'addr' || act === 'addl') { addEl('curve'); const c = byId(sel); c.turn = act === 'addr' ? 'R' : 'L'; rebuild(); changed(); }
     else if (act === 'dup') dup(); else if (act === 'del') delSel();
     else if (act === 'pic') openPic(el);
+    else if (act === 'asm') { if (window.PBASMEDIT) window.PBASMEDIT.open(el); }
     else if (act.startsWith('bp:')) {
       /* the usual push buttons in one click: label, color, contact, function */
       const P = { START: ['START', 'green', false, 'push', false], STOP: ['STOP', 'red', true, 'push', false], RESET: ['RESET', 'blue', false, 'push', false], ACK: ['ACK', 'white', false, 'push', false], MODE: ['MODE', 'yellow', false, 'latch', true] }[act.slice(3)];
@@ -855,7 +946,8 @@ setInterval(() => {
 function helpHtml() {
   return `<h3>How it works</h3>
 <p class="small"><b>Build.</b> Pick items on the left. Conveyors connect when the end of one touches the start (or the side) of another. Stations, photo-eyes, feeders and exits snap onto conveyors. Products are drawn upright, so a plant reads well at any conveyor angle.</p>
-<p class="small"><b>Products.</b> Bottle, can, jar, carton, food tray, bag and pallet. Each goes empty → filled → closed → labeled. Filler (liquids) and doser (solids) fill, capper/press closes (caps, lids, seals, carton flaps), labeler labels, palletizer loads cartons on a pallet, wrapper wraps it, pusher rejects products the vision check marks as bad.</p>
+<p class="small"><b>Products.</b> Bottle, can, jar, carton, food tray, bag, pallet and pipe. Each goes empty → filled → closed → labeled. Filler (liquids) and doser (solids) fill, capper/press closes (caps, lids, seals, carton flaps), labeler labels, palletizer loads cartons on a pallet, wrapper wraps it, pusher rejects products the vision check marks as bad. A pipe lies along the conveyor; its length is set at the feeder, and a saw cuts it into two real pieces.</p>
+<p class="small"><b>Machine from parts.</b> Opens the machine editor: a body (frame, box, column, table, tank, or your own photo) and parts you put on it. Cylinders, linear axes and motors carry other parts: drop a part on a green point and it moves with it, for example cylinder → motor → saw blade. Tools work where they touch the product: saw (cuts), drill (hole), press plate, label pad, suction cup and gripper (pick and place), mixer. Pop-ups lift the product, a stopper holds it, photo-eyes see it. Every part brings its own PLC signals, named <code>MACHINE_PART_Signal</code>, for example <code>MP1_CYL1_IsExt</code>. <i>Test</i> runs the machine on a short conveyor, with the built-in cycle or with your hand on each output. Keep machines under <i>My machines</i> (right-click for edit, rename, remove) or save them as a file to share. The starter PLC program of the HMI export runs the same cycle step by step.</p>
 <p class="small"><b>Edit, Run, Pause.</b> <i>Edit</i> builds and changes the plant. <i>Run</i> runs the simulation. <i>Pause</i> freezes it where it is (sensors and buttons too); <i>Run</i> goes on from there. Space switches between Run and Pause, <i>Reset</i> removes all products and starts the time again.</p>
 <p class="small"><b>Who moves the plant (Logic).</b></p>
 <ul class="small" style="margin:0 0 8px 18px;padding:0">
@@ -964,7 +1056,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-const api = { scene: () => scene, sim: () => sim, R: () => R, select: (id) => { sel = id; renderProps(); }, saveFile, copyText, note: alertNote, fileBase, changed, pushUndo };
+const api = { askText, scene: () => scene, sim: () => sim, R: () => R, select: (id) => { sel = id; renderProps(); }, saveFile, copyText, note: alertNote, fileBase, changed, pushUndo,
+  rebuild: () => rebuild(), byId, addAsm, saveMine, myMachines, picFor: (cb) => openPic(null, cb), renameRefs, edit: () => { if (mode !== 'edit') setMode('edit'); } };
 window.PBAPP = api;
 
 /* ---------- start ---------- */
@@ -1066,8 +1159,9 @@ function picRun(now) {
     } catch (e) { picMsg('Could not convert: ' + e.message); }
   }, now ? 0 : 160);
 }
-function openPic(el) {
+function openPic(el, forAsm) {
   const d = $('dlgPic');
+  PIC.forAsm = forAsm || null;
   PIC.el = el && el.type === 'pic' ? el.id : null; PIC.erase = []; PIC.over = {}; PIC.crop = null; $('pcCrop').hidden = true;
   if (el && el.type === 'pic' && typeof el.photo === 'string' && PHOTO_RE.test(el.photo)) {
     const o = el.popt && typeof el.popt === 'object' ? el.popt : {};
@@ -1078,7 +1172,7 @@ function openPic(el) {
     picLoadUrl(el.photo).then((ok) => { if (ok) { picShowCrop(); picRun(true); } });
   } else if (!PIC.src) { $('pcDrop').hidden = false; $('pcOut').removeAttribute('src'); $('pcSw').innerHTML = ''; picMsg(''); }
   else picRun(true);
-  $('pcAdd').textContent = PIC.el ? 'Update picture' : 'Add to plant';
+  $('pcAdd').textContent = PIC.forAsm ? 'Use as machine body' : PIC.el ? 'Update picture' : 'Add to plant';
   if (!d.open) d.showModal();
 }
 function picShowCrop() {
@@ -1143,6 +1237,7 @@ function picShowCrop() {
   };
   $('pcAdd').onclick = () => {
     if (!PIC.last || !PIC.src) { picMsg('Load a photo first.'); return; }
+    if (PIC.forAsm) { const cb = PIC.forAsm; PIC.forAsm = null; $('dlgPic').close(); cb(PBPIC.clean(PIC.last.pic)); return; }
     /* keep the photo (JPEG) and the settings, so the picture can be edited later */
     const cv2 = document.createElement('canvas'); cv2.width = PIC.src.width; cv2.height = PIC.src.height;
     const g2 = cv2.getContext('2d'); g2.fillStyle = '#fff'; g2.fillRect(0, 0, cv2.width, cv2.height); g2.drawImage($('pcSrc'), 0, 0);
