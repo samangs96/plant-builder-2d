@@ -60,13 +60,18 @@ function plan(scene, opt) {
     for (const r of moves) { const a = A.att[r.id]; if (ptype[a.from.id] && !ptype[a.lane.id]) { ptype[a.lane.id] = ptype[a.from.id]; q0.push(a.lane); } }
   }
   P.ptype = ptype;
-  /* element boxes in world units (union over all frames) */
+  /* element boxes in world units: the union over all frames and the resting picture (the Unified screen shows that one),
+     with room for the widest stroke, since a measured box ends at the middle of a line */
   const box = {};
   for (const el of scene.els) {
     if (!ART.DRAW[el.type]) continue;
-    const a = A.att[el.id]; let b = null;
-    for (const st of framesFor(el, A, ptype)) b = uni(b, measure(ART.element(el, a, ART.dyn(el, st, a))));
-    if (b && b.w > 0) box[el.id] = pad(b, 3);
+    const a = A.att[el.id]; let b = null, sw = 0;
+    for (const st of [ART.idle(el)].concat(framesFor(el, A, ptype))) {
+      const mk = ART.element(el, a, ART.dyn(el, st, a));
+      b = uni(b, measure(mk));
+      for (const x of mk.matchAll(/stroke-width="([\d.]+)"/g)) sw = Math.max(sw, +x[1]);
+    }
+    if (b && b.w > 0) box[el.id] = pad(b, Math.max(3, sw / 2 + 1.5));
   }
   /* products used and the product cell */
   const used = [];
@@ -658,8 +663,8 @@ The HMI files are experimental. If something does not import or move as expected
 }
 const LINM = (el) => el.move === 'down' || el.move === 'across';
 /* ---------- I/O addresses ---------- */
-/* A signal without an address gets the next free one (bits from %I0.0 / %Q0.0, words from %IW64 / %QW64),
-   so adding or removing an element never moves the addresses of the others. */
+/* Plant Builder gives no addresses by itself: the user types the ones his PLC program uses (like in Factory I/O),
+   or asks for free ones (assignFree). A signal without an address is not connected to the PLC's I/O. */
 /* what an address covers: area letter, first and last byte, bit (or -1 for a whole word / double word) */
 function adrSpan(a) {
   let m = /^%([IQM])(\d+)\.([0-7])$/.exec(a); if (m) return { ar: m[1], b0: +m[2], b1: +m[2], bit: +m[3] };
@@ -674,25 +679,34 @@ function overlaps(a, b) {
 /* the address form a type needs: bit, word (2 bytes) or double word (4 bytes) */
 const adrKind = (t) => (t === 'Bool' ? 'X' : (PB.TYPES[t] || PB.TYPES.Int).b === 4 ? 'D' : 'W');
 const fitsType = (a, t) => { const x = adrSpan(a); return !!x && (adrKind(t) === 'X' ? x.bit >= 0 : x.k === adrKind(t)); };
-function nextFree(s, used) {
+/* the next free address for a signal: bits from byte b0, words and double words from byte 64 (or b0 when higher),
+   double words on 4-byte boundaries (CODESYS numbers them byte / 4) */
+function nextFree(s, used, b0) {
   const free = (a) => { for (const u of used) if (overlaps(a, u)) return false; return true; };
-  const k = adrKind(s.t);
-  if (k === 'X') { for (let b = 0; ; b++) { const a = `%${s.d}${b >> 3}.${b & 7}`; if (free(a)) return a; } }
-  /* words from byte 64, double words on 4-byte boundaries (CODESYS numbers them byte / 4) */
-  for (let w = 64; ; w += k === 'D' ? 4 : 2) { const a = `%${s.d}${k}${w}`; if (free(a)) return a; }
+  const k = adrKind(s.t), st = Math.max(0, Math.floor(+b0 || 0));
+  if (k === 'X') { for (let b = st * 8; ; b++) { const a = `%${s.d}${b >> 3}.${b & 7}`; if (free(a)) return a; } }
+  const w0 = Math.max(64, st), step = k === 'D' ? 4 : 2;
+  for (let w = Math.ceil(w0 / step) * step; ; w += step) { const a = `%${s.d}${k}${w}`; if (free(a)) return a; }
 }
+/* the addresses the user gave (only the ones that fit the signal's type) */
 function ioAddresses(scene) {
-  const sigs = PB.allSignals(scene), io = scene.io || {}, out = {}, used = new Set();
-  for (const s of sigs) if (io[s.tag] && fitsType(io[s.tag], s.t)) { out[s.tag] = io[s.tag]; used.add(io[s.tag]); }
-  for (const s of sigs) if (!out[s.tag]) { out[s.tag] = nextFree(s, used); used.add(out[s.tag]); }
+  const io = scene.io || {}, out = {};
+  for (const s of PB.allSignals(scene)) if (io[s.tag] && fitsType(io[s.tag], s.t)) out[s.tag] = io[s.tag];
   return out;
 }
-/* keep scene.io and scene.names in step with the plant: addresses for new signals, nothing for removed ones */
+/* free addresses for the signals that have none; the given ones stay. Returns how many were added. */
+function assignFree(scene, b0) {
+  const sigs = PB.allSignals(scene), have = ioAddresses(scene), used = Object.values(have);
+  scene.io = Object.assign({}, scene.io || {});
+  let n = 0;
+  for (const s of sigs) if (!have[s.tag]) { const a = nextFree(s, used, b0); scene.io[s.tag] = a; used.push(a); n++; }
+  return n;
+}
+/* keep scene.io and scene.names in step with the plant: nothing for removed signals; no new addresses */
 function settleIo(scene) {
   const sigs = PB.allSignals(scene), tags = new Set(sigs.map((s) => s.tag));
   if (scene.names) for (const k of Object.keys(scene.names)) if (!tags.has(k)) delete scene.names[k];
   if (scene.io) for (const k of Object.keys(scene.io)) if (!tags.has(k)) delete scene.io[k];
-  scene.io = ioAddresses(scene);
 }
 const xmlEsc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 /* minimal .xlsx with one sheet of text cells */
@@ -707,21 +721,21 @@ async function xlsx(sheetName, rows) {
   z.file('xl/worksheets/sheet1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${data}</sheetData></worksheet>`);
   return z.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
+/* PLC tag tables need an address: only the signals that have one (the others are not connected) */
 function tagTable(scene) {
   const adr = ioAddresses(scene), rows = [['Name', 'Path', 'Data Type', 'Logical Address', 'Comment', 'Hmi Visible', 'Hmi Accessible', 'Hmi Writeable', 'Typeobject ID', 'Version ID']];
-  for (const s of PB.allSignals(scene)) rows.push([s.plc, 'Plant', s.t, adr[s.tag], `${s.d} ${s.desc}`, 'True', 'True', 'True', '', '']);
-  rows.push(['HmiTick', 'Plant', 'Int', '%MW100', 'Counts up every 100 ms, drives the HMI animation', 'True', 'True', 'True', '', '']);
+  for (const s of PB.allSignals(scene)) if (adr[s.tag]) rows.push([s.plc, 'Plant', s.t, adr[s.tag], `${s.d} ${s.desc}`, 'True', 'True', 'True', '', '']);
   return rows;
 }
 function tiaPaste(scene) {
   const adr = ioAddresses(scene);
-  return PB.allSignals(scene).map((s) => [s.plc, s.t, adr[s.tag]].join('\t')).concat(['HmiTick\tInt\t%MW100']).join('\r\n') + '\r\n';
+  return PB.allSignals(scene).filter((s) => adr[s.tag]).map((s) => [s.plc, s.t, adr[s.tag]].join('\t')).join('\r\n') + '\r\n';
 }
 function gvl(scene, flavour) {
   const adr = ioAddresses(scene), sigs = PB.allSignals(scene);
   const cds = (a) => a.replace(/^%([IQ])(\d+)\.(\d+)$/, '%$1X$2.$3').replace(/^%([IQ])W(\d+)$/, (m, k, n) => `%${k}W${n / 2}`).replace(/^%([IQ])D(\d+)$/, (m, k, n) => `%${k}D${n / 4}`);
   let t = flavour === 'twincat' ? `{attribute 'qualified_only'}\r\nVAR_GLOBAL\r\n` : `VAR_GLOBAL\r\n`;
-  for (const s of sigs) t += `\t${s.plc} : ${String(s.t).toUpperCase()};\t// ${s.d} ${flavour === 'codesys' ? cds(adr[s.tag]) : adr[s.tag]}  ${s.desc}\r\n`;
+  for (const s of sigs) t += `\t${s.plc} : ${String(s.t).toUpperCase()};\t// ${s.d} ${!adr[s.tag] ? '(no address)' : flavour === 'codesys' ? cds(adr[s.tag]) : adr[s.tag]}  ${s.desc}\r\n`;
   t += `\tHmiTick : INT;\t// counts up every 100 ms (HMI animation)\r\nEND_VAR\r\n`;
   return t;
 }
@@ -990,10 +1004,12 @@ Use these when the plant talks to the PLC through its inputs and outputs, like a
 
 TIA Portal (S7-1200/1500)
   Fastest: open PLC tags > a new tag table "Plant", click the first empty Name cell and paste
-  TIA_paste_into_PLC_tags.txt (Ctrl+V): name, data type and address of every signal.
+  TIA_paste_into_PLC_tags.txt (Ctrl+V): name, data type and address of every signal that has one.
   Or import TIA_PLC_tags.xlsx (PLC tags > Import). If TIA says the format does not match, export one
   tag table from your TIA version and copy our rows into it.
-  Addresses: change them in Plant Builder (I/O tab) before exporting, or edit them here.
+  Addresses: Plant Builder gives none by itself. Type the ones your program uses in the I/O tab
+  (or press "Assign free addresses"). Signals without an address are not in these files.
+  If your project already has tags at these addresses, you do not need these files at all.
 
 CODESYS
   Add a GVL named PlantIO and paste CODESYS_GVL_PlantIO.txt. The addresses are in the comments;
@@ -1093,7 +1109,7 @@ function ensureZip() {
   return new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = 'jszip.min.js';
     s.onload = () => (window.JSZip ? res(window.JSZip) : rej(new Error('JSZip missing')));
-    s.onerror = () => rej(new Error('Could not load JSZip (needs internet the first time)'));
+    s.onerror = () => rej(new Error('Could not load JSZip: jszip.min.js must be next to index.html'));
     document.head.appendChild(s);
   });
 }
@@ -1281,12 +1297,16 @@ function tiaSpec(scene, W, H) {
   const items = [], hmiTags = {}, plcTags = [], graphics = [], used = new Set();
   const uniq = (n) => { n = String(n).replace(/[^A-Za-z0-9_]/g, '_'); let m = n, i = 2; while (used.has(m)) m = n + '_' + i++; used.add(m); return m; };
   const R = Math.round;
-  for (const s of sigs) plcTags.push({ name: s.plc, type: s.t, addr: adr[s.tag] || '' });
-  const hmiTag = (s) => { hmiTags[s.plc] = { name: s.plc, type: s.t, plc: s.plc }; return s.plc; };
+  /* PLC tags only for signals with an address; the TIA helper uses a tag the project already has at that address or
+     with that name, and makes an internal HMI tag for a signal it cannot connect */
+  for (const s of sigs) if (adr[s.tag]) plcTags.push({ name: s.plc, type: s.t, addr: adr[s.tag] });
+  const hmiTag = (s) => { hmiTags[s.plc] = { name: s.plc, type: s.t, plc: s.plc, addr: adr[s.tag] || '' }; return s.plc; };
   const bool = (tag, on, off) => `return Tags(${JSON.stringify(tag)}).Read() ? ${on} : ${off};`;
   const text = (name, x, y, w, h, str, color, size) => items.push({ t: 'Text', name: uniq(name), p: { Left: R(x), Top: R(y), Width: Math.max(8, R(w)), Height: Math.max(8, R(h)), ForeColor: color || '#37474f', 'Font.Size': size || 11 }, text: str });
   const doc = (inner, vb, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${R(w)}" height="${R(h)}" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.w)} ${f(vb.h)}">${inner}</svg>`;
-  items.push({ t: 'Rectangle', name: uniq('PB_Back'), p: { Left: 0, Top: 0, Width: W, Height: H, BackColor: '#eef1f4', BorderWidth: 0 } });
+  /* the background: in TIA Portal the screen's own BackColor (a full-screen rectangle can end up in front of the plant
+     when the screen is updated); the TwinCAT / CODESYS visualization draws it as a rectangle */
+  items.push({ t: 'Rectangle', name: uniq('PB_Back'), back: true, p: { Left: 0, Top: 0, Width: W, Height: H, BackColor: '#eef1f4', BorderWidth: 0 } });
   /* every element's area on the screen, so indicator blocks do not land on other machines */
   const area = {};
   for (const el of scene.els) { const b = box[el.id]; if (!b) continue; const [x, y] = S(b.x, b.y); area[el.id] = { x, y, w: b.w * k, h: b.h * k }; }
@@ -1352,9 +1372,11 @@ function tiaSpec(scene, W, H) {
     let by = y + h + 2;
     if (btn.length) {
       const bw = Math.max(48, Math.min(70, w / btn.length)), bh = 30;
+      /* near the bottom of the screen the buttons go above the panel, so they stay on the screen */
+      if (by + bh > H - 2) by = Math.max(0, R(y - bh - 4));
       btn.forEach((s, j) => {
         const nc = /NC/.test(s.desc), hb = 'HMI_' + s.plc;
-        plcTags.push({ name: hb, type: 'Bool', addr: '%M?', hmi: true }); hmiTags[hb] = { name: hb, type: 'Bool', plc: hb };
+        hmiTags[hb] = { name: hb, type: 'Bool', plc: hb, addr: '', button: true };
         const label = { Start: 'START', Stop: 'STOP', EStop: 'E-STOP', OK: 'E-STOP' }[s.n] || (el.label || s.n);
         const c = /Stop|EStop|OK/.test(s.n) ? (s.n === 'Stop' ? '#e53935' : '#b71c1c') : '#43a047';
         items.push({ t: 'Button', name: uniq('PB_' + id + '_' + s.n), text: label, tap: hb, nc, p: { Left: R(x + j * (bw + 4)), Top: R(by), Width: R(bw), Height: bh, BackColor: c, ForeColor: '#ffffff' },
@@ -1406,5 +1428,5 @@ async function specPngs(spec) {
   }
   return out;
 }
-root.PBHMI = { adrSpan, overlaps, fitsType, open, plan, tiaSpec, specPngs, tickIR, emitJS, emitVB, plcKit, cwcFiles, buildZip, openPreview, closePreview, ioAddresses, settleIo, xlsx, tagTable, tiaPaste, gvl, live: null };
+root.PBHMI = { adrSpan, overlaps, fitsType, assignFree, open, plan, tiaSpec, specPngs, tickIR, emitJS, emitVB, plcKit, cwcFiles, buildZip, openPreview, closePreview, ioAddresses, settleIo, xlsx, tagTable, tiaPaste, gvl, live: null };
 })(typeof window !== 'undefined' ? window : globalThis);

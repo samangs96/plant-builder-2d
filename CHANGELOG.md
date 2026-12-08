@@ -35,4 +35,23 @@
 - The example SCL program is now optional in the export (off by default, folder
   PLC/Example_program), so nothing in the export writes outputs next to your own program.
 
+- PLC addresses: Plant Builder no longer gives addresses by itself. You set them like in Factory
+  I/O: type them, drag signals onto addresses in the new address map, or click "Assign free" (from
+  a byte you choose). The same address twice, an output address on a sensor or an address that
+  does not fit the data type is refused. "Renumber addresses" is gone.
+- TIA Portal screen build: a signal whose address is already in your PLC tag table is tied to your
+  own tag, so there is never a second tag at the same address. New PLC tags are made only at free
+  addresses; otherwise the HMI tag is internal. Old Plant Builder tags that sit on the address of
+  one of your tags are listed (not deleted). HMI buttons are internal HMI tags (no `%M` bits).
+- TIA Portal screen build: the screen color is the background (no full-screen rectangle over the
+  objects any more), buttons near the bottom edge go above their panel, and the TIA Portal version
+  found is written into the import file.
+- HMI pictures are no longer cut off (for example the robot arm in TIA Portal and TwinCAT): the
+  picture box includes the resting position and the line width.
+- The START / STOP / E-STOP labels of the operator panel no longer overlap.
+- CODESYS: "Start CODESYS with a project..." really runs the screen script now (CODESYS needs
+  `--option="value"` on its command line).
+- TwinCAT: also finds older Visual Studio shells (2013, 2015).
+- Offline: the zip library is part of the app; nothing is loaded from the internet.
+
 Earlier versions (v0.2 to v0.5.9) were private test builds.

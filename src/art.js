@@ -533,12 +533,13 @@ function light(el, s) {
     R(-6, -36, 3, 9, '#fff', 1.5, 'opacity=".35"') + R(-6, -22, 3, 9, '#fff', 1.5, 'opacity=".35"') + R(-6, -8, 3, 9, '#fff', 1.5, 'opacity=".35"');
 }
 function panel(el, s) {
-  const t = (x, l) => `<text x="${x}" y="25" text-anchor="middle" font-family="Arial, sans-serif" font-size="7" font-weight="700" fill="${OL}">${l}</text>`;
+  /* small labels with room between them: other renderers (TIA Portal, TwinCAT) draw Arial a little wider */
+  const t = (x, l) => `<text x="${x}" y="25" text-anchor="middle" font-family="Arial, sans-serif" font-size="5.6" font-weight="700" fill="${OL}">${l}</text>`;
   return R(-40, -30, 80, 62, '#cfd8dc', 6, S(2)) + R(-40, -30, 80, 13, '#546e7a', 6) + R(-40, -22, 80, 5, '#546e7a') +
     `<text x="0" y="-21" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#fff">${esc(el.id)}</text>` +
-    `<circle data-btn="Start" class="bS" cx="-22" cy="4" r="9" ${S(2)}${at('bS', s)}/>` + t(-22, 'START') +
+    `<circle data-btn="Start" class="bS" cx="-22" cy="4" r="9" ${S(2)}${at('bS', s)}/>` + t(-23, 'START') +
     `<circle data-btn="Stop" class="bP" cx="0" cy="4" r="9" ${S(2)}${at('bP', s)}/>` + t(0, 'STOP') +
-    `<circle cx="22" cy="4" r="12" fill="#fdd835" ${S(1.5)}/><circle data-btn="EStop" class="bE" cx="22" cy="4" r="8" ${S(2)}${at('bE', s)}/>` + t(22, 'E-STOP');
+    `<circle cx="22" cy="4" r="12" fill="#fdd835" ${S(1.5)}/><circle data-btn="EStop" class="bE" cx="22" cy="4" r="8" ${S(2)}${at('bE', s)}/>` + t(24, 'E-STOP');
 }
 function tank(el, s) {
   const w = el.w || 80, h = el.h || 120, x0 = -w / 2, y0 = -h / 2, rx = Math.min(w * 0.22, 20);

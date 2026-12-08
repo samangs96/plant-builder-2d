@@ -496,7 +496,7 @@ function sigRows(list, adr) {
   return list.map((s) => `<tr title="${esc(s.desc)}"><td class="tag"><input class="pname" data-tag="${esc(s.tag)}" value="${esc(s.plc)}" title="Name in the PLC (${esc(s.tag)}). Change it to match your program; empty = ${esc(s.tag)}"></td>` +
     `<td class="ty"><span class="dir ${s.d}" title="${s.d === 'I' ? 'PLC input (sensor)' : 'PLC output (actuator)'}">${s.d}</span><span class="t">${s.t}</span></td>` +
     `<td><span class="val" data-tag="${esc(s.tag)}" data-d="${s.d}"></span></td>` +
-    (adr ? `<td><input class="adr" data-tag="${esc(s.tag)}" value="${esc(adr[s.tag] || '')}" title="PLC address"></td>` : '') +
+    (adr ? `<td><input class="adr${scene.io && scene.io[s.tag] && !adr[s.tag] ? ' bad' : ''}" data-tag="${esc(s.tag)}" value="${esc(adr[s.tag] || (scene.io && scene.io[s.tag]) || '')}" placeholder="—" title="${adr[s.tag] ? 'PLC address' : scene.io && scene.io[s.tag] ? 'This address does not fit the signal type: it is not used' : 'No address: not connected to the PLC I/O. Type the address your program uses.'}"></td>` : '') +
     `<td class="small mut mean">${esc(s.desc)}</td></tr>`).join('');
 }
 function field(f, el) {
@@ -633,6 +633,80 @@ function wirePropSigs(el, P) {
 function alertNote(s) { const st = $('st'); st.innerHTML = `<b style="color:#c62828">${esc(s)}</b>`; setTimeout(status, 4000); }
 
 let ws = null, plcOk = false, plcErr = '', plcAt = 0;
+/* ---------- address map: drag signals onto PLC addresses, like the driver page of Factory I/O ---------- */
+const MAP = { more: 0, drag: null };
+function openMap() { MAP.more = 0; renderMap(); if (!$('dlgMap').open) $('dlgMap').showModal(); }
+function mapSet(tag, a) {
+  scene.io = Object.assign({}, scene.io || {});
+  if (a) scene.io[tag] = a; else delete scene.io[tag];
+}
+function renderMap() {
+  const H = window.PBHMI, adr = H.ioAddresses(scene), sigs = sim.sig, by = {};
+  for (const s of sigs) if (adr[s.tag]) by[adr[s.tag]] = s;
+  const chip = (s, inSlot) => `<div class="mpchip ${s.d}${!inSlot && adr[s.tag] ? ' done' : ''}" draggable="true" data-tag="${esc(s.tag)}" title="${esc(s.desc)}"><span class="nm">${esc(s.plc)}</span><span class="ty">${s.t}</span>${!inSlot && adr[s.tag] ? `<span class="ad">${esc(adr[s.tag])}</span>` : ''}</div>`;
+  const side = (d) => `<h4>${d === 'I' ? 'Sensors and buttons (PLC inputs)' : 'Actuators and lamps (PLC outputs)'}</h4>` + sigs.filter((s) => s.d === d).map((s) => chip(s, false)).join('') ||
+    '<div class="small mut">none</div>';
+  /* which addresses to show: the used ones, the start byte, and some free ones after them */
+  const from = +scene.ioFrom || 0, slots = (d) => {
+    const used = Object.keys(by).map((a) => H.adrSpan(a)).filter((x) => x && x.ar === d);
+    const bits = used.filter((x) => x.bit >= 0).map((x) => x.b0), nb = sigs.filter((s) => s.d === d && s.t === 'Bool').length;
+    const b0 = Math.min(from, ...(bits.length ? bits : [from])), b1 = Math.max(b0 + Math.max(1, Math.ceil(nb / 8)) - 1, ...(bits.length ? bits : [b0])) + MAP.more;
+    const list = [];
+    for (let b = b0; b <= b1; b++) for (let x = 0; x < 8; x++) list.push(`%${d}${b}.${x}`);
+    const kinds = new Set(sigs.filter((s) => s.d === d && s.t !== 'Bool').map((s) => ((PB.TYPES[s.t] || PB.TYPES.Int).b === 4 ? 'D' : 'W')));
+    for (const k of ['W', 'D']) {
+      if (!kinds.has(k) && !used.some((x) => x.k === k)) continue;
+      const have = used.filter((x) => x.k === k).map((x) => x.b0), n = sigs.filter((s) => s.d === d && s.t !== 'Bool' && ((PB.TYPES[s.t] || PB.TYPES.Int).b === 4 ? 'D' : 'W') === k).length;
+      const st = k === 'D' ? 4 : 2, w0 = Math.min(Math.max(64, Math.ceil(from / st) * st), ...(have.length ? have : [Infinity]));
+      const w1 = Math.max(w0 + st * (n + 1 + MAP.more), ...(have.length ? have : [0]));
+      for (let w = w0; w <= w1; w += st) list.push(`%${d}${k}${w}`);
+    }
+    return list;
+  };
+  const slot = (a) => { const s = by[a]; return `<div class="mpslot" data-a="${a}"><span class="a">${a}</span>${s ? chip(s, true) + `<button class="x" data-un="${esc(s.tag)}" title="Take the address away">×</button>` : ''}</div>`; };
+  $('mpIn').innerHTML = side('I'); $('mpOut').innerHTML = side('Q');
+  $('mpSlots').innerHTML = `<h4>PLC addresses</h4><div class="cols"><div>${slots('I').map(slot).join('')}</div><div>${slots('Q').map(slot).join('')}</div></div>`;
+  const n = sigs.filter((s) => adr[s.tag]).length;
+  $('mpMsg').textContent = `${n} of ${sigs.length} signals have an address.`;
+  wireMap();
+}
+function wireMap() {
+  const D = $('dlgMap'), H = window.PBHMI;
+  for (const c of D.querySelectorAll('.mpchip[draggable]')) {
+    c.ondragstart = (ev) => { MAP.drag = c.dataset.tag; ev.dataTransfer.setData('text/x-sig', c.dataset.tag); ev.dataTransfer.effectAllowed = 'move'; };
+    c.ondragend = () => { MAP.drag = null; for (const x of D.querySelectorAll('.ok, .no, .over')) x.classList.remove('ok', 'no', 'over'); };
+  }
+  const sigOf = (tag) => sim.sig.find((x) => x.tag === tag);
+  const fits = (s, a) => !!s && (a[1] === s.d) && H.fitsType(a, s.t);
+  for (const z of D.querySelectorAll('.mpslot')) {
+    z.ondragover = (ev) => { const s = sigOf(MAP.drag); const ok = fits(s, z.dataset.a); z.classList.toggle('ok', ok); z.classList.toggle('no', !ok); if (ok) ev.preventDefault(); };
+    z.ondragleave = () => z.classList.remove('ok', 'no');
+    z.ondrop = (ev) => {
+      ev.preventDefault(); z.classList.remove('ok', 'no');
+      const s = sigOf(ev.dataTransfer.getData('text/x-sig') || MAP.drag), a = z.dataset.a; if (!fits(s, a)) return;
+      const adr = H.ioAddresses(scene), old = adr[s.tag];
+      pushUndo();
+      /* whoever sits there (or overlaps) moves to the dragged signal's old address if it fits, else loses its address */
+      for (const o of sim.sig) if (o !== s && adr[o.tag] && H.overlaps(adr[o.tag], a)) mapSet(o.tag, old && fits(o, old) && adr[o.tag] === a ? old : '');
+      mapSet(s.tag, a);
+      changed(); renderMap(); renderIO();
+    };
+  }
+  for (const L of [$('mpIn'), $('mpOut')]) {
+    L.ondragover = (ev) => { if (MAP.drag) { ev.preventDefault(); L.classList.add('over'); } };
+    L.ondragleave = () => L.classList.remove('over');
+    L.ondrop = (ev) => { ev.preventDefault(); L.classList.remove('over'); const t = ev.dataTransfer.getData('text/x-sig') || MAP.drag; if (!t || !(scene.io && scene.io[t])) return; pushUndo(); mapSet(t, ''); changed(); renderMap(); renderIO(); };
+  }
+  for (const b of D.querySelectorAll('[data-un]')) b.onclick = () => { pushUndo(); mapSet(b.dataset.un, ''); changed(); renderMap(); renderIO(); };
+}
+(function wireMapDialog() {
+  const D = $('dlgMap'); if (!D) return;
+  $('mpClose').onclick = () => D.close();
+  $('mpMore').onclick = () => { MAP.more++; renderMap(); };
+  $('mpAuto').onclick = () => { pushUndo(); const n = window.PBHMI.assignFree(scene, +scene.ioFrom || 0); changed(); renderMap(); renderIO(); $('mpMsg').textContent = n ? n + ' signals got a free address.' : 'Every signal has an address already.'; };
+  $('mpClr').onclick = () => { if (!scene.io || !Object.keys(scene.io).length) return; pushUndo(); scene.io = {}; changed(); renderMap(); renderIO(); };
+  D.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && !ev.target.closest("input")) { ev.preventDefault(); doUndo(); renderMap(); } });
+})();
 function renderIO() {
   const P = $('p-io');
   let h = '';
@@ -642,8 +716,10 @@ function renderIO() {
     else h += `<div class="btns"><button id="plcConn" ${ws ? 'disabled' : ''}>Connect to bridge</button><span class="small" id="plcSt"></span></div>`;
   }
   const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : null;
-  h += `<div class="btns"><button id="ioCopy">Copy signal list</button><button id="ioDl">CSV</button><button id="ioTia" title="Paste into a TIA PLC tag table (click the first Name cell, Ctrl+V)">Copy for TIA tags</button><button id="ioX">TIA .xlsx</button><button id="ioCds">CODESYS GVL</button><button id="ioTc">TwinCAT GVL</button><button id="ioAuto" title="Give every signal a new address, in list order. Your PLC program uses the old ones.">Renumber addresses</button></div>`;
-  h += `<div class="small mut">${sim.sig.length} signals. Addresses are for the PLC tag table; change any of them here. Click an I value to force it (Bool flips, Int: type a number, empty releases).</div>`;
+  const nAdr = adr ? sim.sig.filter((s) => adr[s.tag]).length : 0;
+  h += `<div class="btns"><button id="ioCopy">Copy signal list</button><button id="ioDl">CSV</button><button id="ioTia" title="Paste into a TIA PLC tag table (click the first Name cell, Ctrl+V). Only signals with an address.">Copy for TIA tags</button><button id="ioX">TIA .xlsx</button><button id="ioCds">CODESYS GVL</button><button id="ioTc">TwinCAT GVL</button></div>`;
+  h += `<div class="btns adrbar"><b>Addresses</b> <span class="small mut">${nAdr} of ${sim.sig.length} set</span><button id="ioMap" title="Drag each signal onto a PLC address, like in Factory I/O">Address map…</button><button id="ioAuto" title="Give the signals without an address the next free ones. The addresses you typed stay.">Assign free</button><label class="small" title="First byte for free bit addresses (%I / %Q)">from byte <input type="number" id="ioB0" min="0" max="9999" value="${+scene.ioFrom || 0}" style="width:52px"></label><button id="ioClr" title="Remove all addresses (Ctrl+Z brings them back)">Clear</button></div>`;
+  h += `<div class="small mut">Plant Builder gives no addresses by itself: type the ones your PLC program uses (or use the address map), like in Factory I/O. A signal without an address does not reach the PLC's inputs and outputs; with OPC UA or ADS the PLC name is enough. Click an I value to force it (Bool flips, Int: type a number, empty releases).</div>`;
   h += `<div class="note" id="fNote" style="display:none"><b><span id="fCnt">0</span> forced signal(s).</b> Forced inputs go to the PLC; forced outputs win over the PLC program. <button id="fRel">Release all</button></div>`;
   h += `<table><thead><tr><th>PLC name</th><th>I/Q</th><th>Value</th><th>Address</th><th>Meaning</th></tr></thead><tbody>${sigRows(sim.sig, adr)}</tbody></table>`;
   P.innerHTML = h;
@@ -655,7 +731,10 @@ function renderIO() {
   $('ioX').onclick = async () => saveFile(fileBase() + '_TIA_PLC_tags.xlsx', await window.PBHMI.xlsx('PLC Tags', window.PBHMI.tagTable(scene)));
   $('ioCds').onclick = () => saveFile(fileBase() + '_CODESYS_GVL_PlantIO.txt', window.PBHMI.gvl(scene, 'codesys'));
   $('ioTc').onclick = () => saveFile(fileBase() + '_TwinCAT_GVL_PlantIO.txt', window.PBHMI.gvl(scene, 'twincat'));
-  const au = $('ioAuto'); if (au) au.onclick = () => { pushUndo(); scene.io = {}; rebuild(); changed(); renderIO(); alertNote('New addresses in list order. Ctrl+Z brings the old ones back.'); };
+  const au = $('ioAuto'); if (au) au.onclick = () => { pushUndo(); const n = window.PBHMI.assignFree(scene, +scene.ioFrom || 0); changed(); renderIO(); alertNote(n ? n + ' signals got a free address. Ctrl+Z takes them back.' : 'Every signal has an address already.'); };
+  const b0 = $('ioB0'); if (b0) b0.onchange = () => { const v = Math.max(0, Math.min(9999, Math.floor(+b0.value || 0))); if (v) scene.ioFrom = v; else delete scene.ioFrom; changed(); };
+  const cl = $('ioClr'); if (cl) cl.onclick = () => { if (!scene.io || !Object.keys(scene.io).length) return; pushUndo(); scene.io = {}; changed(); renderIO(); alertNote('All addresses removed. Ctrl+Z brings them back.'); };
+  const mp = $('ioMap'); if (mp) mp.onclick = () => openMap();
   $('fRel').onclick = () => { sim.force = {}; liveVals(); };
   for (const inp of P.querySelectorAll('input.pname')) inp.onchange = () => {
     const tag = inp.dataset.tag, v = inp.value.trim();
@@ -665,7 +744,8 @@ function renderIO() {
     pushUndo(); scene.names = scene.names || {}; if (v && v !== tag) scene.names[tag] = v; else delete scene.names[tag]; rebuild(); changed();
   };
   for (const inp of P.querySelectorAll('input.adr')) inp.onchange = () => {
-    const v = inp.value.trim().toUpperCase(), s = sim.sig.find((x) => x.tag === inp.dataset.tag), all = window.PBHMI.ioAddresses(scene);
+    let v = inp.value.trim().toUpperCase().replace(/\s+/g, ''); if (v && v[0] !== '%') v = '%' + v;
+    const s = sim.sig.find((x) => x.tag === inp.dataset.tag), all = window.PBHMI.ioAddresses(scene);
     const back = (msg) => { alertNote(msg); inp.value = all[inp.dataset.tag] || ''; };
     if (v && s) {
       if (!window.PBHMI.fitsType(v, s.t)) { back(s.t === 'Bool' ? 'A Bool signal needs a bit address like %I0.0, %Q1.7 or %M10.0' : PB.TYPES[s.t].b === 4 ? `A ${s.t} signal needs a double word address like %ID68, %QD68 or %MD104` : `An ${s.t} signal needs a word address like %IW64, %QW64 or %MW100`); return; }
@@ -741,7 +821,12 @@ async function nConnect1(quiet) {
   nst.msg = 'Connecting…'; nst.key = sigKey(); nShow(quiet);
   const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {};
   const r = await window.pbNative.connect(Object.assign({}, ncfg, { password: npw, signals: sim.sig.map((s) => ({ tag: s.plc, d: s.d, t: s.t, a: adr[s.tag] || '' })) }));
-  nst.on = !!r.ok; nst.msg = r.ok ? 'Connected. ' + (r.msg || '') : (nst.want ? 'Waiting for the PLC (retrying): ' : 'Not connected: ') + r.error; nst.info = r.missing && r.missing.length ? 'Not found in the PLC: ' + r.missing.join(', ') : '';
+  nst.on = !!r.ok; nst.msg = r.ok ? 'Connected. ' + (r.msg || '') : (nst.want ? 'Waiting for the PLC (retrying): ' : 'Not connected: ') + r.error;
+  /* by address (PLCSIM by address, Modbus): signals without an address are not connected, which is not an error */
+  const byAdr = ncfg.driver === 'modbus' || (ncfg.driver === 'plcsim' && ncfg.match === 'address');
+  const noAdr = byAdr ? sim.sig.filter((s) => !adr[s.tag]).map((s) => s.plc) : [];
+  const miss = (r.missing || []).map((t) => String(t).replace(/ \(no address\)$/, '')).filter((t) => noAdr.indexOf(t) < 0);
+  nst.info = (miss.length ? 'Not found in the PLC: ' + miss.join(', ') : '') + (noAdr.length ? (miss.length ? ' | ' : '') + 'No address (not connected): ' + noAdr.join(', ') : '');
   if (r.ok && sim.mode !== 'plc') { sim.mode = 'plc'; $('selLogic').value = 'plc'; rebuild(); }
   nShow(quiet && !r.ok);
 }
@@ -955,7 +1040,7 @@ function helpHtml() {
 <li><i>Manual (by hand)</i>: nothing moves by itself. Click a machine or a Q value in the I/O tab to switch that output, for example to test one cylinder.</li>
 <li><i>PLC (your program)</i>: the built-in program is off. Your PLC reads the sensors and buttons (I) and switches every output (Q): conveyors, cylinders, robots, lamps. Until the PLC is connected all outputs stay off. Connect in Plant Builder for Windows directly (S7-PLCSIM Advanced, OPC UA, TwinCAT ADS; I/O tab), in the browser through the local OPC UA bridge.</li>
 </ul>
-<p class="small"><b>Signals.</b> Every element gets tags named <code>PREFIX_Signal</code>, for example <code>CV1_Run</code> or <code>FIL1_Full</code>. I = sensor into the PLC, Q = PLC output. Rename the prefix in Properties. The I/O tab gives every signal a PLC name and a PLC address (%I, %Q, %IW); change both to match your program. A new element takes the next free address, so the addresses of the others never move. The I/O tab also exports the tag table for TIA Portal, CODESYS and TwinCAT.</p>
+<p class="small"><b>Signals.</b> Every element gets tags named <code>PREFIX_Signal</code>, for example <code>CV1_Run</code> or <code>FIL1_Full</code>. I = sensor into the PLC, Q = PLC output. Rename the prefix in Properties. The I/O tab gives every signal a PLC name; change it to match your program. Plant Builder gives no PLC addresses by itself: type the ones your program uses (%I0.0, %Q1.2, %IW64), drag the signals onto addresses in the <i>Address map</i> (like in Factory I/O), or press <i>Assign free</i>. A signal without an address is not connected to the PLC's inputs and outputs (PLCSIM by address, Modbus); OPC UA and ADS find the signals by their PLC name. When the HMI is built in TIA Portal, a signal uses the PLC tag your project already has at its address (or with its name): no second tag is made. The I/O tab also exports the tag table for TIA Portal, CODESYS and TwinCAT.</p>
 <p class="small"><b>Export to HMI.</b> Makes graphics, tags and scripts for WinCC Unified and for WinCC Comfort/Advanced/Professional, plus a PLC data block and tag tables (an example program only if you tick it). On the HMI, a conveyor moves its products while its run bit is on, a press goes down while its command is on, a fan turns while it runs. The motion lives in animation tags: in the HMI (VBScript or Unified script, your PLC program stays clean) or in one PLC block (for panels). Unified also gets a Custom Web Control that draws the whole plant. <b>Preview HMI</b> in the export window runs the exported script against this plant.</p>
 <p class="small"><b>Your PLC program stays yours.</b> Plant Builder never writes into your PLC project. It only gives the sensors (I) and reads the outputs (Q) at the addresses in the I/O tab. The export adds an example program only when you tick it; do not run it next to your own program, both would write the same outputs.</p>
 <p class="small mut">Your plant is saved in this browser. Use Save to keep a copy as a file.</p>`;

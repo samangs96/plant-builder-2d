@@ -59,6 +59,27 @@ main { display: grid; grid-template-columns: 172px 1fr 320px; height: calc(100% 
 .conn .row select, .conn .row input { width: 100%; min-width: 0; box-sizing: border-box; }
 .conn .row > span:last-child { display: flex; gap: 4px; min-width: 0; }
 input.adr { width: 62px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 2px 4px; }
+input.adr.bad { border-color: #c62828; background: #ffebee; }
+.btns.adrbar { align-items: center; gap: 6px; }
+.btns.adrbar label { display: inline-flex; align-items: center; gap: 4px; }
+.mpgrid { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 14px; min-height: 420px; max-height: 70vh; }
+.mplist, .mpslots { overflow: auto; border: 1px solid var(--line, #d0d7de); border-radius: 6px; padding: 8px; background: var(--panel, #fff); }
+.mplist h4, .mpslots h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mut, #62707c); }
+.mplist.over { outline: 2px dashed #1565c0; }
+.mpslots .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mpchip { display: flex; align-items: center; gap: 6px; padding: 3px 6px; margin: 2px 0; border: 1px solid #b0bec5; border-radius: 5px; background: #fff; cursor: grab; font-size: 12px; }
+.mpchip .nm { font-weight: 700; font-family: ui-monospace, Consolas, monospace; }
+.mpchip .ty { font-size: 10px; color: #62707c; }
+.mpchip .ad { margin-left: auto; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #1565c0; }
+.mpchip.done { opacity: .55; }
+.mpchip.I { border-left: 4px solid #2e7d32; }
+.mpchip.Q { border-left: 4px solid #ef6c00; }
+.mpslot { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 1px 4px; border-bottom: 1px solid #eceff1; font-size: 12px; }
+.mpslot > .a { width: 58px; flex: none; font-family: ui-monospace, Consolas, monospace; color: #62707c; }
+.mpslot > .mpchip { flex: 1; margin: 0; }
+.mpslot .x { border: 0; background: transparent; color: #c62828; cursor: pointer; padding: 0 4px; font-size: 14px; }
+.mpslot.ok { background: #e3f2fd; }
+.mpslot.no { background: #ffebee; }
 .sighead { margin-top: 12px; }
 table.psig td { vertical-align: top; padding: 3px 4px; }
 table.psig tr.off td.tag, table.psig tr.off td.ty { opacity: .45; }
@@ -243,6 +264,15 @@ dialog.xwide { width: min(1320px, 98vw); }
   <div class="ft"><button id="pcUndo">Undo remove</button><button id="pcReset">Reset frame</button><button id="pcSvg">Save SVG</button><button id="pcPng">Save PNG</button><button id="pcZip">Save all formats (ZIP)</button><button id="pcAdd" class="pri">Add to plant</button></div>
 </dialog>
 
+<dialog id="dlgMap" class="xwide">
+  <div class="hd"><b>PLC addresses</b><span class="small mut" style="flex:1;margin-left:12px">Drag a sensor onto an input address and an actuator onto an output address, like in Factory I/O. Drag it back to its list (or click ×) to take the address away.</span><button id="mpClose">Close</button></div>
+  <div class="bd"><div class="mpgrid">
+    <div class="mplist" id="mpIn" data-side="I"></div>
+    <div class="mpslots" id="mpSlots"></div>
+    <div class="mplist" id="mpOut" data-side="Q"></div>
+  </div></div>
+  <div class="ft"><span class="small mut" id="mpMsg" style="margin-right:auto"></span><button id="mpMore">More addresses</button><button id="mpAuto">Assign free</button><button id="mpClr">Clear all</button></div>
+</dialog>
 <dialog id="dlgAsk" style="width:min(420px,94vw)">
   <div class="hd"><b id="askT">Name</b></div>
   <div class="bd"><input type="text" id="askV" maxlength="40" style="width:100%;box-sizing:border-box"></div>

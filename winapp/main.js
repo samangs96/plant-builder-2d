@@ -212,9 +212,12 @@ ipcMain.handle('pb:cds', async (ev, job) => {
     if (f.canceled || !f.filePaths[0]) return { ok: true, msg: 'Files ready in ' + dir };
     data.project = f.filePaths[0]; save();
     const prof = c.profiles[c.profiles.length - 1];
-    const args = (prof ? ['--profile=' + prof] : []).concat(['--runscript=' + script]);
-    log('codesys: start ' + c.exe + ' ' + args.join(' '));
-    try { require('child_process').spawn(c.exe, args, { detached: true, stdio: 'ignore' }).unref(); } catch (e) { return { ok: false, error: e.message }; }
+    /* CODESYS reads its own command line and needs the documented form --option="value" (quotes after '=').
+       Node's normal quoting gives "--option=value", which CODESYS ignores: it then only opens the start page. */
+    const q = (s) => '"' + String(s).replace(/"/g, '') + '"';
+    const args = (prof ? ['--profile=' + q(prof)] : []).concat(['--runscript=' + q(script)]);
+    log('codesys: start ' + q(c.exe) + ' ' + args.join(' '));
+    try { require('child_process').spawn(c.exe, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: true, argv0: q(c.exe) }).unref(); } catch (e) { return { ok: false, error: e.message }; }
     return { ok: true, msg: 'CODESYS is starting with ' + path.basename(data.project) + ' and builds the screen "' + data.name + '". Check it there, build, then save.' };
   }
   return { ok: true, msg: 'Files ready. Run ' + script + ' in CODESYS (Tools > Scripting > Execute Script File...).' };

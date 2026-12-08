@@ -24,9 +24,12 @@ and test your program against a moving plant instead of a tag table.
   and photo-eyes. Parts mount on each other (cylinder → motor → saw blade) and move together.
   A saw really cuts a pipe into two pieces. Test the machine on a short conveyor, keep it under
   "My machines" or share it as a file. Every part brings its own PLC signals for your program.
-- **Signals for free.** Each part creates its I/O: Bool, Int, DInt, Real, Word, DWord, with
-  addresses for the PLC tag table. Export them as CSV, TIA Portal `.xlsx`, CODESYS GVL or
-  TwinCAT GVL.
+- **Signals for free.** Each part creates its I/O: Bool, Int, DInt, Real, Word, DWord. Export them
+  as CSV, TIA Portal `.xlsx`, CODESYS GVL or TwinCAT GVL.
+- **You set the addresses**, like in Factory I/O. Plant Builder gives no PLC address by itself:
+  type the address your program uses, drag a signal onto an address in the address map, or click
+  "Assign free" to give the rest free addresses from a byte you choose. The same address twice,
+  or an output address on a sensor, is refused.
 - **Choose the signals.** Untick the ones a machine does not need, for example a robot's own
   sensor when a photo-eye does the job. Click any signal to test it (force 0/1).
 - **Run** the plant three ways: built-in demo logic, by hand (force any output), or from your
@@ -42,12 +45,20 @@ and test your program against a moving plant instead of a tag table.
 - **Your PLC program stays yours.** Plant Builder never writes into your PLC project: it only gives
   the sensors (I) and reads the outputs (Q) at the addresses you set. An example SCL program can be
   added to the export if you tick it; it is not meant to run next to your own program.
+- **Your tag table stays yours.** When Plant Builder builds the WinCC Unified screen in TIA Portal,
+  a signal whose address is already in your PLC tag table is tied to your own tag. It never makes a
+  second tag at the same address. A new PLC tag is made only at a free address; a signal without an
+  address gets an internal HMI tag.
+- **Offline.** Everything runs on your PC: no internet, no account, no cloud service. Plant Builder
+  never installs or updates TIA Portal, TwinCAT, CODESYS or any other software.
 - **Photo to HMI graphic:** turn a photo of a pump or a machine into a clean SVG/PNG symbol for
   WinCC, CODESYS or TwinCAT.
 
 ![Machine editor: a pipe saw from parts](docs/screenshots/05_machine_editor.png)
 
-![I/O list with PLC addresses](docs/screenshots/02_io.png)
+![I/O tab: you set the PLC addresses](docs/screenshots/02_io.png)
+
+![Address map: drag a signal onto an address](docs/screenshots/07_address_map.png)
 
 ![Robot cell](docs/screenshots/03_robots.png)
 
@@ -80,6 +91,20 @@ Plant Builder 2D does not install anything. To remove it:
 | CODESYS Control Win V3 | OPC UA | all 78 signals, both directions |
 | Modbus TCP | client / server | offline test suite only |
 
+HMI screens built inside the engineering software were tested with TIA Portal V21 (WinCC Unified,
+through TIA Portal Openness), TwinCAT 3.1.4026 and CODESYS V3.5 SP22 Patch 2.
+
+### Other versions
+
+| Software | Tested | Expected to work, not tested yet |
+|---|---|---|
+| TIA Portal (WinCC Unified screen) | V21 | V17 to V20: Openness for WinCC Unified exists since V17, and Plant Builder uses the Openness of the TIA Portal it finds |
+| S7-PLCSIM Advanced | V8 | other versions with the local API (the newest one on the PC is used) |
+| TwinCAT 3 | 3.1.4026 | 3.1.4024 and older XAE / Visual Studio shells; ADS does not depend on the version |
+| CODESYS | V3.5 SP22 Patch 2 | other V3.5 versions with CODESYS Visualization 4.x; OPC UA and Modbus do not depend on the version |
+
+Plant Builder works with the versions that are installed. It never updates them.
+
 ## Build from source
 
 You need Windows 10/11, [Node.js](https://nodejs.org) 22 and Python 3.
@@ -108,6 +133,7 @@ The release builds are made by [GitHub Actions](.github/workflows/build.yml) fro
 - Modbus TCP is tested against a software server only, not yet against a real PLC.
 - Builds are not signed yet (see above).
 - WinCC exports have been tested with TIA Portal V21; older versions may need small changes.
+- In the TwinCAT visualization, the HMI buttons take TwinCAT's own button style (dark blue).
 - Windows only. The page in `web/` also opens in a browser, but without PLC connections.
 - Machines from parts are drawn from the side. On the HMI, a cut pipe piece still shows as a whole
   pipe, and the HMI shows the machine's parts at their end positions, not in between.

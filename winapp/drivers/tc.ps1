@@ -29,7 +29,7 @@ function Com([scriptblock]$__sb) {
 
 # ---------- the running XAE ----------
 $dte = $null
-foreach ($id in @('TcXaeShell.DTE.17.0', 'TcXaeShell.DTE.16.0', 'TcXaeShell.DTE.15.0', 'VisualStudio.DTE.17.0', 'VisualStudio.DTE.16.0', 'VisualStudio.DTE.15.0')) {
+foreach ($id in @('TcXaeShell.DTE.17.0', 'TcXaeShell.DTE.16.0', 'TcXaeShell.DTE.15.0', 'VisualStudio.DTE.17.0', 'VisualStudio.DTE.16.0', 'VisualStudio.DTE.15.0', 'VisualStudio.DTE.14.0', 'VisualStudio.DTE.12.0')) {
   try { $dte = [Runtime.InteropServices.Marshal]::GetActiveObject($id); Log ('XAE: ' + $id); break } catch { }
 }
 if (-not $dte) { Done $false 'TwinCAT XAE is not open. Open your TwinCAT project in TwinCAT XAE (TcXaeShell) first.' }

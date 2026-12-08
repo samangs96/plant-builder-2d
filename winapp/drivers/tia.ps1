@@ -39,8 +39,11 @@ if (-not $main) { Done $false 'TIA Portal Openness was not found (Siemens.Engine
 Log ('Openness: ' + $main)
 $apiDir = Split-Path $main
 $binDir = $null
-$m = [regex]::Match($main, '^(.*\\Portal V\d+)\\')
+$m = [regex]::Match($main, '^(.*\\Portal (V\d+))\\')
 if ($m.Success) { $binDir = Join-Path $m.Groups[1].Value 'Bin\PublicAPI' }
+# the TIA Portal version (V17 ... V21): import documents must name it
+$tiaVer = 'V21'; if ($m.Success) { $tiaVer = $m.Groups[2].Value } else { $mv = [regex]::Match($main, '\\(V\d+)\\'); if ($mv.Success) { $tiaVer = $mv.Groups[1].Value } }
+Log ('TIA Portal ' + $tiaVer)
 # The resolver must be C#: TIA loads assemblies on its own threads, and a PowerShell script block there deadlocks.
 $pbDirs = @($apiDir, $binDir) | Where-Object { $_ -and (Test-Path $_) }
 Add-Type -TypeDefinition @'
@@ -214,49 +217,94 @@ try {
       try { $n = 0; foreach ($it in $obj.Text.Items) { $it.Text = $h; $n++ }; if (-not $n) { Warn ($obj.Name + ': text has no language') } } catch { Warn ($obj.Name + ' text: ' + $_.Exception.Message) }
     }
 
-    # PLC tags: only missing names are added, in the table "PlantBuilder"
-    $made = @{ plc = 0; hmi = 0; items = 0; clash = 0; maps = 0 }
+    # Tags. Plant Builder never changes the user's PLC tags. An HMI tag connects to the PLC tag the project already
+    # has at the signal's address (any table), else to a PLC tag of the same name; a new PLC tag (table PlantBuilder)
+    # is made only at a free address. A signal without address and without such a tag gets an internal HMI tag,
+    # which the user connects to his own tag in TIA Portal.
+    $made = @{ plc = 0; hmi = 0; items = 0; clash = 0; maps = 0; yours = 0; intern = 0; relink = 0; dup = 0 }
     # an address as area + byte range + bit (-1 = whole word / double word), so %ID68 also clashes with %IW70 or %I71.3
     function Span([string]$a) {
+      $a = ([string]$a).Trim().ToUpper()
       if ($a -match '^%([IQM])(\d+)\.([0-7])$') { return @($matches[1], [int]$matches[2], [int]$matches[2], [int]$matches[3]) }
       if ($a -match '^%([IQM])([BWD])(\d+)$') { $n = @{ B = 0; W = 1; D = 3 }[$matches[2]]; return @($matches[1], [int]$matches[3], ([int]$matches[3] + $n), -1) }
       return $null
     }
-    $spans = New-Object System.Collections.ArrayList
-    function Used([string]$a) {
-      $x = Span $a; if (-not $x) { return $false }
-      foreach ($y in $spans) { if ($x[0] -eq $y[0] -and $x[1] -le $y[2] -and $y[1] -le $x[2] -and ($x[3] -lt 0 -or $y[3] -lt 0 -or $x[3] -eq $y[3])) { return $true } }
-      return $false
-    }
+    function SameSpan($x, $y) { return $x -and $y -and $x[0] -eq $y[0] -and $x[1] -eq $y[1] -and $x[2] -eq $y[2] -and $x[3] -eq $y[3] }
+    function Hits($x, $y) { return $x -and $y -and $x[0] -eq $y[0] -and $x[1] -le $y[2] -and $y[1] -le $x[2] -and ($x[3] -lt 0 -or $y[3] -lt 0 -or $x[3] -eq $y[3]) }
+    $ptags = New-Object System.Collections.ArrayList   # every PLC tag: name, address, span, table
+    $byName = @{}
+    $link = @{}                                        # HMI tag name -> PLC tag it shows
     if ($plc) {
-      $have = @{}; $addrs = @{}
       $tables = New-Object System.Collections.ArrayList; $gs = New-Object System.Collections.Stack; $gs.Push($plc.TagTableGroup)
       while ($gs.Count) { $g = $gs.Pop(); foreach ($t in $g.TagTables) { [void]$tables.Add($t) }; foreach ($sg in $g.Groups) { $gs.Push($sg) } }
-      foreach ($t in $tables) { foreach ($x in $t.Tags) { $have[$x.Name] = $true; $addrs[[string]$x.LogicalAddress] = $true; $sp = Span ([string]$x.LogicalAddress); if ($sp) { [void]$spans.Add($sp) } } }
-      $tbl = $plc.TagTableGroup.TagTables.Find('PlantBuilder'); if (-not $tbl) { $tbl = $plc.TagTableGroup.TagTables.Create('PlantBuilder') }
-      $mb = 100; $mbit = 0
-      foreach ($t in $spec.plcTags) {
-        if ($have[$t.name]) { continue }
-        $a = [string]$t.addr
-        if ($a -eq '%M?') { do { $a = '%M' + $mb + '.' + $mbit; $mbit++; if ($mbit -gt 7) { $mbit = 0; $mb++ } } while (Used $a) }
-        elseif (Used $a) { $made.clash++; Warn ('Address ' + $a + ' of ' + $t.name + ' is already used by another PLC tag (two plants on one PLC?)') }
-        try { [void]$tbl.Tags.Create($t.name, $t.type, $a); $have[$t.name] = $true; $addrs[$a] = $true; $sp = Span $a; if ($sp) { [void]$spans.Add($sp) }; $made.plc++; Log ('PLC tag ' + $t.name + ' ' + $t.type + ' ' + $a) } catch { Warn ('PLC tag ' + $t.name + ': ' + $_.Exception.Message) }
+      foreach ($t in $tables) { foreach ($x in $t.Tags) { $o = @{ name = [string]$x.Name; addr = [string]$x.LogicalAddress; span = (Span ([string]$x.LogicalAddress)); table = [string]$t.Name }; [void]$ptags.Add($o); $byName[$o.name] = $o } }
+      Log ('PLC tags in the project: ' + $ptags.Count)
+      # the user's tag at an address: a tag outside Plant Builder's own table comes first
+      function AtAddr($sp) { $mine = $null; foreach ($o in $ptags) { if (SameSpan $o.span $sp) { if ($o.table -ne 'PlantBuilder') { return $o }; if (-not $mine) { $mine = $o } } }; return $mine }
+      function Overlap($sp, [string]$self) { foreach ($o in $ptags) { if ($o.name -ne $self -and (Hits $o.span $sp)) { return $o } }; return $null }
+      $tbl = $null
+      foreach ($t in $spec.hmiTags) {
+        $a = ([string]$t.addr).Trim().ToUpper(); $sp = Span $a
+        if ($sp) {
+          $o = AtAddr $sp
+          if ($o) { $link[$t.name] = $o.name; if ($o.name -ne $t.plc) { $made.yours++; Log ('  ' + $t.plc + ' ' + $a + ' -> your tag ' + $o.name) }; continue }
+          $n = $byName[[string]$t.plc]
+          if ($n) { $link[$t.name] = $n.name; Warn ($t.plc + ': your tag of this name is at ' + $n.addr + ', Plant Builder uses ' + $a + '. The HMI shows your tag; check the address in the I/O tab.'); continue }
+          $o = Overlap $sp ''
+          if ($o) { $made.clash++; Warn ($t.plc + ': ' + $a + ' overlaps your tag ' + $o.name + ' (' + $o.addr + '). Not connected: give it another address in Plant Builder, or connect the HMI tag yourself.'); continue }
+          try {
+            if (-not $tbl) { $tbl = $plc.TagTableGroup.TagTables.Find('PlantBuilder'); if (-not $tbl) { $tbl = $plc.TagTableGroup.TagTables.Create('PlantBuilder') } }
+            [void]$tbl.Tags.Create([string]$t.plc, [string]$t.type, $a)
+            $o = @{ name = [string]$t.plc; addr = $a; span = $sp; table = 'PlantBuilder' }; [void]$ptags.Add($o); $byName[$o.name] = $o
+            $link[$t.name] = $o.name; $made.plc++; Log ('PLC tag ' + $t.plc + ' ' + $t.type + ' ' + $a + ' (free address)')
+          } catch { Warn ('PLC tag ' + $t.plc + ': ' + $_.Exception.Message) }
+        } else {
+          # no address: only a tag of the same name (the user named his tag like the signal, or the PLC name in the I/O tab like his tag)
+          $n = $byName[[string]$t.plc]
+          if ($n) { $link[$t.name] = $n.name }
+        }
       }
-    } else { Log 'No PLC in the project: HMI tags get no PLC connection.' }
+      # Plant Builder's own PLC tags from earlier versions that sit on the address of one of the user's tags
+      foreach ($o in $ptags) {
+        if ($o.table -ne 'PlantBuilder' -or -not $o.span) { continue }
+        foreach ($u in $ptags) { if ($u.table -ne 'PlantBuilder' -and (Hits $u.span $o.span)) { $made.dup++; Warn ('Table PlantBuilder: ' + $o.name + ' ' + $o.addr + ' shares its address with your tag ' + $u.name + '. The HMI uses ' + $u.name + '; you can delete ' + $o.name + ' from the table PlantBuilder if your program does not use it.'); break } }
+      }
+    } else { Log 'No PLC in the project: all HMI tags are internal.' }
 
-    # HMI tags in the table "PlantBuilder"
+    # HMI tags in Plant Builder's own table "PlantBuilder": made new, or connected again (its own tags only)
     $conn = ($hmi.Connections | Select-Object -First 1)
-    if (-not $hmi.TagTables.Find('PlantBuilder')) { [void]$hmi.TagTables.Create('PlantBuilder') }
+    $htbl = $hmi.TagTables.Find('PlantBuilder'); if (-not $htbl) { $htbl = $hmi.TagTables.Create('PlantBuilder') }
+    $ownH = @{}; $listed = $false; try { foreach ($x in $htbl.Tags) { $ownH[[string]$x.Name] = $true }; $listed = $true } catch { Note ('  HMI table PlantBuilder: tags not listed (' + $_.Exception.Message + ')') }
+    # is this HMI tag in Plant Builder's own table? (the table's tag list, else the tag's own table property)
+    function OwnHmi($ht) {
+      if ($listed) { return [bool]$ownH[[string]$ht.Name] }
+      foreach ($k in 'TagTable', 'TagTableName') {
+        $v = $null; try { $v = $ht.GetAttribute($k) } catch {}; if (-not $v) { try { $v = $ht.$k } catch {} }
+        if ($v) { return ([string]$v -eq 'PlantBuilder') -or ([string]$v.Name -eq 'PlantBuilder') }
+      }
+      return $false
+    }
+    $internal = New-Object System.Collections.ArrayList
     foreach ($t in $spec.hmiTags) {
-      if ($hmi.Tags.Find($t.name)) { continue }
+      $to = $link[$t.name]; $want = [bool]($to -and $conn)
+      $ht = $hmi.Tags.Find($t.name)
+      if ($ht -and -not (OwnHmi $ht)) { continue }   # the user's own HMI tag: left as it is
       try {
+        if ($ht) {
+          $was = ''; try { $was = [string]$ht.PlcTag } catch {}
+          if ($want -and $was -eq $to) { continue }
+          if ($want) { try { $ht.Connection = $conn.Name; $ht.PlcTag = $to; $made.relink++; Log ('  HMI tag ' + $t.name + ' -> PLC tag ' + $to); continue } catch { Note ('  ' + $t.name + ': ' + $_.Exception.Message + ' -> new') } }
+          elseif (-not $was) { [void]$internal.Add($t.name); continue }
+          $ht.Delete(); $ht = $null
+        }
         $ht = $hmi.Tags.Create($t.name, 'PlantBuilder')
-        if ($t.internal -or -not $conn) { SetP $ht 'DataType' $t.type }
-        else { $ht.Connection = $conn.Name; $ht.PlcTag = $t.plc; try { $ht.AcquisitionCycle = 'T100ms' } catch {} }
+        if ($want) { $ht.Connection = $conn.Name; $ht.PlcTag = $to; try { $ht.AcquisitionCycle = 'T100ms' } catch {} }
+        else { SetP $ht 'DataType' $t.type; [void]$internal.Add($t.name); $made.intern++ }
         $made.hmi++
       } catch { Warn ('HMI tag ' + $t.name + ': ' + $_.Exception.Message) }
     }
-    Log ('Tags: ' + $made.plc + ' PLC, ' + $made.hmi + ' HMI added' + $(if ($conn) { ' (connection ' + $conn.Name + ')' } else { '' }))
+    Log ('Tags: ' + $made.plc + ' PLC tags made at free addresses, ' + $made.yours + ' signals on your own tags, ' + $made.hmi + ' HMI tags made, ' + $made.relink + ' connected again' + $(if ($conn) { ' (connection ' + $conn.Name + ')' } else { '' }))
+    if ($internal.Count) { Log ('Internal HMI tags (not connected, connect them to your PLC tags if you need them): ' + ($internal -join ', ')) }
 
     # pictures of the elements as project graphics (only Plant Builder's own PB_ graphics are replaced)
     $gp = GetSvc $proj (T 'Siemens.Engineering.Hmi.Globalization.GraphicsProvider')
@@ -267,7 +315,7 @@ try {
       try {
         $sub = Join-Path $gdir ($g.name + ' files'); New-Item -ItemType Directory -Force -Path $sub | Out-Null
         [IO.File]::WriteAllText((Join-Path $sub 'DefaultImageStream.svg'), [string]$g.svg, $utf8)
-        $xml = '<?xml version="1.0" encoding="utf-8"?><Document><Engineering version="V21" /><Hmi.Globalization.MultiLingualGraphic ID="0"><AttributeList><DefaultDithering>false</DefaultDithering><DefaultImageStream external="path">' + [System.Security.SecurityElement]::Escape($g.name) + ' files\DefaultImageStream.svg</DefaultImageStream><DefaultSmoothness>false</DefaultSmoothness><Name>' + [System.Security.SecurityElement]::Escape($g.name) + '</Name></AttributeList></Hmi.Globalization.MultiLingualGraphic></Document>'
+        $xml = '<?xml version="1.0" encoding="utf-8"?><Document><Engineering version="' + $tiaVer + '" /><Hmi.Globalization.MultiLingualGraphic ID="0"><AttributeList><DefaultDithering>false</DefaultDithering><DefaultImageStream external="path">' + [System.Security.SecurityElement]::Escape($g.name) + ' files\DefaultImageStream.svg</DefaultImageStream><DefaultSmoothness>false</DefaultSmoothness><Name>' + [System.Security.SecurityElement]::Escape($g.name) + '</Name></AttributeList></Hmi.Globalization.MultiLingualGraphic></Document>'
         $xf = Join-Path $gdir ($g.name + '.xml'); [IO.File]::WriteAllText($xf, $xml, $utf8)
         [void]$gp.Graphics.Import((New-Object IO.FileInfo $xf), [Enum]::Parse($tImp, 'Override')); $ng++
       } catch { Warn ('graphic ' + $g.name + ': ' + $_.Exception.Message) }
@@ -294,6 +342,8 @@ try {
     $tBtnEv = T 'Siemens.Engineering.HmiUnified.UI.Enum.HmiButtonEventType'
     foreach ($it in $spec.items) {
       $o = $scr.ScreenItems.Find($it.name)
+      # the background is the screen's BackColor; Plant Builder's old full-screen rectangle is taken away (it can cover the plant)
+      if ($it.back) { if ($o -and $it.name -like 'PB_*') { try { $o.Delete(); Log ('Removed the old background rectangle ' + $it.name + ' (the screen color is used)') } catch { Warn ('remove ' + $it.name + ': ' + $_.Exception.Message) } }; continue }
       if ($o -and $o.GetType().FullName -ne $types[$it.t]) { Warn ($it.name + ' exists with another type, left as it is'); continue }
       if (-not $o) { try { $o = Gen $scr.ScreenItems (T $types[$it.t]) $it.name } catch { Warn ('create ' + $it.name + ': ' + $_.Exception.InnerException.Message); continue } }
       $made.items++
@@ -364,7 +414,7 @@ try {
     try { $v = ($scr.Validate() | Out-String).Trim(); if ($v) { Note ('validate screen: ' + $v) } } catch { Note ('validate: ' + $_.Exception.Message) }
     Log ('Screen objects: ' + $made.items + ' of ' + @($spec.items).Count + ', lamps with tag colors: ' + $made.maps + ', problems: ' + $global:pbErrors)
     $tia.Dispose()
-    Done $true ('Screen "' + $name + '" ' + $(if ($upd) { 'updated' } else { 'built' }) + ': ' + $made.items + ' objects, ' + $made.hmi + ' HMI tags and ' + $made.plc + ' PLC tags added' + $(if ($global:pbErrors) { ', ' + $global:pbErrors + ' problems (see the log)' } else { '' }) + $(if ($made.clash) { '. ' + $made.clash + ' PLC addresses are also used by other tags: change them in the table PlantBuilder' } else { '' }) + '. Not saved: check it, then save the project in TIA Portal.')
+    Done $true ('Screen "' + $name + '" ' + $(if ($upd) { 'updated' } else { 'built' }) + ': ' + $made.items + ' objects. Tags: ' + $made.yours + ' signals on your own PLC tags, ' + $made.plc + ' new PLC tags at free addresses, ' + $internal.Count + ' internal HMI tags (connect them yourself)' + $(if ($made.dup) { ', ' + $made.dup + ' old Plant Builder PLC tags share an address with yours (see the log)' } else { '' }) + $(if ($global:pbErrors) { ', ' + $global:pbErrors + ' notes (see the log)' } else { '' }) + '. Not saved: check it, then save the project in TIA Portal.')
   }
   $tia.Dispose()
   Done $false ('Unknown job ' + $work.cmd)
