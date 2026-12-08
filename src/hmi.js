@@ -574,7 +574,8 @@ move in animation tags. Two ways to run that animation, same screen objects for 
      Tags the script reads need acquisition mode "Cyclic continuous" (no screen object uses them).
 
 4. Animation tick (way A)
-   PLC tag HmiTick (Int). The starter program in the PLC kit counts it up every 100 ms.
+   PLC tag HmiTick (Int), counted up every 100 ms in your PLC program, for example:
+      #Tick(IN := NOT #Tick.Q, PT := T#100MS); IF #Tick.Q THEN "HmiTick" := "HmiTick" + 1; END_IF;
    HmiTick > Properties > Events > "Value change": call the VB function PlantTick.
    The script measures the elapsed steps itself, so a slower acquisition cycle only makes it less smooth.
 
@@ -594,7 +595,7 @@ move in animation tags. Two ways to run that animation, same screen objects for 
      Configure one, then copy, paste and change tag and positions.
    - Layers: 1 conveyors and process, 2 products, 3 machines (they stand in front of the products).
 
-7. Download and test. With PLCSIM Advanced and the starter program from the PLC kit the line runs at once.
+7. Download and test with PLCSIM Advanced and your PLC program.
 `;
 }
 function readmePlcAnim(P) {
@@ -800,6 +801,17 @@ function asmCode(m, A, io, vars) {
   if (!G.stps.length && lane) code.push(`IF ${sq} <> 0 AND ${sq} <> ${last} THEN   // no stopper: ${lane.id} stops while ${id} works`, `    #Hold_${lane.id} := TRUE;`, 'END_IF;');
   return code;
 }
+const EXAMPLE_README = `Example program (optional)
+
+PlantLogic.scl runs this plant on its own: line start/stop, stations, conveyors, machines, lamps, HMI tick.
+PlantLogic_for_PLC_tags.scl is the same logic for the PLC tags with real addresses (IO_tags).
+
+It writes the plant's outputs (Q). Use it alone, to look at or to start from.
+Do not call it next to your own program: both would write the same outputs.
+
+TIA Portal: External source files > add PLC/PlantIO.db, then PlantLogic.scl > Generate blocks from source,
+then call "PlantLogic_DB"(); in OB1. Generated from the plant; check it before use.
+`;
 function plcKit(scene) {
   const sigs = PB.allSignals(scene), A = PB.analyze(scene);
   let db = `DATA_BLOCK "PlantIO"\r\n{ S7_Optimized_Access := 'TRUE' }\r\nVERSION : 0.1\r\nNON_RETAIN\r\n   STRUCT \r\n      HmiTick : Int;   // counts up every 100 ms, drives the HMI animation\r\n`;
@@ -950,13 +962,14 @@ function plcKit(scene) {
   const readme = `PLC kit for "${scene.name}" (S7-1200 / S7-1500, TIA Portal)
 
 PlantIO.db       data block with every plant signal (I = sensor to PLC, Q = PLC output) and HmiTick.
-PlantLogic.scl   starter program: line start/stop, stations, conveyors, valves, lamps, HMI tick.
 signals.csv      the signal list.
 mapping.json     OPC UA mapping for the Plant Builder bridge (put it in the bridge folder).
 
-1. TIA Portal > PLC > External source files > Add new external file: PlantIO.db, then PlantLogic.scl.
-   Right click each > Generate blocks from source.
-2. Call "PlantLogic_DB" in Main (OB1):   "PlantLogic_DB"();
+Your own PLC program does the logic. Plant Builder only gives the sensors (I) and reads the outputs (Q).
+
+1. TIA Portal > PLC > External source files > Add new external file: PlantIO.db.
+   Right click > Generate blocks from source.
+2. Write your program against PlantIO (or against the PLC tags in IO_tags, if you use real addresses).
 3. PLC properties > OPC UA > Server: activate it. PlantIO must be accessible from OPC UA (default).
 4. Simulation: PLCSIM Advanced, then start the bridge with this mapping.json:
       python bridge.py --mapping mapping.json --endpoint opc.tcp://<PLC IP>:4840
@@ -980,7 +993,6 @@ TIA Portal (S7-1200/1500)
   TIA_paste_into_PLC_tags.txt (Ctrl+V): name, data type and address of every signal.
   Or import TIA_PLC_tags.xlsx (PLC tags > Import). If TIA says the format does not match, export one
   tag table from your TIA version and copy our rows into it.
-  Starter program for these tags: PlantLogic_for_PLC_tags.scl (same logic, uses "CV1_Run" instead of "PlantIO".CV1_Run).
   Addresses: change them in Plant Builder (I/O tab) before exporting, or edit them here.
 
 CODESYS
@@ -1128,15 +1140,16 @@ async function buildZip(app, opt, progress) {
   }
   if (opt.p) {
     const k = plcKit(scene), d = top.folder('PLC');
-    d.file('PlantIO.db', k.db); d.file('PlantLogic.scl', k.fb); d.file('mapping.json', k.map); d.file('signals.csv', k.sl); d.file('README.txt', k.readme);
+    d.file('PlantIO.db', k.db); d.file('mapping.json', k.map); d.file('signals.csv', k.sl); d.file('README.txt', k.readme);
     const t = d.folder('IO_tags');
-    t.file('PlantLogic_for_PLC_tags.scl', k.fbTags);
+    /* the example program only when asked: it writes the outputs, so it must not run next to the user's own program */
+    if (opt.ex) { const x = d.folder('Example_program'); x.file('PlantLogic.scl', k.fb); x.file('PlantLogic_for_PLC_tags.scl', k.fbTags); x.file('README.txt', EXAMPLE_README); }
     t.file('TIA_PLC_tags.xlsx', await xlsx('PLC Tags', tagTable(scene)));
     t.file('TIA_paste_into_PLC_tags.txt', tiaPaste(scene));
     t.file('CODESYS_GVL_PlantIO.txt', gvl(scene, 'codesys'));
     t.file('TwinCAT_GVL_PlantIO.txt', gvl(scene, 'twincat'));
     t.file('README.txt', readmeIo(scene));
-    parts.push('PLC/                  PlantIO data block, starter program (SCL), OPC UA mapping for the bridge, signal list');
+    parts.push('PLC/                  PlantIO data block, tag tables, OPC UA mapping for the bridge, signal list' + (opt.ex ? ', example program' : ''));
   }
   top.file('scene.plant.json', JSON.stringify(scene, null, 1));
   top.file('README.txt', readmeTop(P, parts));
@@ -1231,7 +1244,7 @@ function closePreview() { PV = null; if (root.PBHMI) root.PBHMI.live = null; $('
 let APP = null;
 function readOpt() {
   const [W, H] = $('xRes').value.split('x').map(Number);
-  return { W, H, pitch: Math.max(16, +$('xPitch').value || 34), tick: +$('xTick').value, cyc: +$('xCyc').value, belt: $('xBelt').checked, labels: $('xLbl').checked, u: $('xU').checked, c: $('xC').checked, p: $('xP').checked };
+  return { W, H, pitch: Math.max(16, +$('xPitch').value || 34), tick: +$('xTick').value, cyc: +$('xCyc').value, belt: $('xBelt').checked, labels: $('xLbl').checked, u: $('xU').checked, c: $('xC').checked, p: $('xP').checked, ex: !!($('xEx') && $('xEx').checked) };
 }
 function open(app) {
   APP = app;

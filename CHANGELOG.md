@@ -30,7 +30,9 @@
   pick and place, lift and stamp, mixer) and a new sample plant.
 - New product: pipe. It lies along the conveyor, its length is set at the feeder, and a saw cuts it
   into two real pieces.
-- The starter PLC program runs machines from parts with the same steps as the built-in logic, and
-  the HMI export shows their parts moving (graphic list driven by the end positions).
+- The HMI export shows the parts of machines from parts moving (graphic list driven by the end
+  positions).
+- The example SCL program is now optional in the export (off by default, folder
+  PLC/Example_program), so nothing in the export writes outputs next to your own program.
 
 Earlier versions (v0.2 to v0.5.9) were private test builds.

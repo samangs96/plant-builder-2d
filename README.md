@@ -23,7 +23,7 @@ and test your program against a moving plant instead of a tag table.
   saw blades, drills, mixers, press plates, label pads, suction cups, grippers, pop-ups, stoppers
   and photo-eyes. Parts mount on each other (cylinder → motor → saw blade) and move together.
   A saw really cuts a pipe into two pieces. Test the machine on a short conveyor, keep it under
-  "My machines" or share it as a file. Every part brings its own PLC signals.
+  "My machines" or share it as a file. Every part brings its own PLC signals for your program.
 - **Signals for free.** Each part creates its I/O: Bool, Int, DInt, Real, Word, DWord, with
   addresses for the PLC tag table. Export them as CSV, TIA Portal `.xlsx`, CODESYS GVL or
   TwinCAT GVL.
@@ -39,8 +39,9 @@ and test your program against a moving plant instead of a tag table.
 - **Self-test** every signal in both directions with one click ("Test all signals").
 - **Export to the HMI:** WinCC Unified, WinCC Comfort/Advanced/Professional, CODESYS
   visualization and TwinCAT PLC HMI (visualization) screens, with the animation logic in JavaScript, VBScript or SCL.
-- **Starter PLC program** (SCL for S7-1500) with every machine's sequence, including the machines
-  you built from parts, step by step.
+- **Your PLC program stays yours.** Plant Builder never writes into your PLC project: it only gives
+  the sensors (I) and reads the outputs (Q) at the addresses you set. An example SCL program can be
+  added to the export if you tick it; it is not meant to run next to your own program.
 - **Photo to HMI graphic:** turn a photo of a pump or a machine into a clean SVG/PNG symbol for
   WinCC, CODESYS or TwinCAT.
 

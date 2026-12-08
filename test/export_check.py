@@ -26,6 +26,8 @@ with sync_playwright() as p:
     pg.click('[data-mode="run"]')
     # export zip
     pg.click('#bExport'); pg.wait_for_timeout(300)
+    check(not pg.is_checked('#xEx'), 'example program is off by default')
+    pg.check('#xEx')
     with pg.expect_download(timeout=60000) as dl:
         pg.click('#xGo')
     d = dl.value
@@ -39,7 +41,7 @@ with sync_playwright() as p:
     def has(suffix): return any(n.endswith(suffix) for n in names)
     for s in ['WinCC_Unified/README.txt', 'WinCC_Unified/PlantTick_Unified.js', 'WinCC_Unified/hmi_tags.csv', 'WinCC_Unified/screen_objects.csv',
               'WinCC_Unified/graphic_lists.csv', 'WinCC_Unified/CustomWebControl/make_cwc.bat', 'control/index.html', 'control/plant.js', 'manifest.json', 'assets/icon.png',
-              'WinCC_Classic/PlantTick.vbs', 'Animation_in_PLC/PlantAnim.scl', 'Animation_in_PLC/PlantHMI.db', 'Animation_in_PLC/hmi_tags_plc.csv', 'WinCC_Classic/README.txt', 'WinCC_Classic/screen_objects.csv', 'PLC/PlantIO.db', 'PLC/PlantLogic.scl', 'PLC/mapping.json', 'scene.plant.json']:
+              'WinCC_Classic/PlantTick.vbs', 'Animation_in_PLC/PlantAnim.scl', 'Animation_in_PLC/PlantHMI.db', 'Animation_in_PLC/hmi_tags_plc.csv', 'WinCC_Classic/README.txt', 'WinCC_Classic/screen_objects.csv', 'PLC/PlantIO.db', 'PLC/Example_program/PlantLogic.scl', 'PLC/mapping.json', 'scene.plant.json']:
         check(has(s), 'zip has ' + s)
     pngs = [n for n in names if n.startswith(top + '/WinCC_Classic/graphics/') and n.endswith('.png')]
     svgs = [n for n in names if n.startswith(top + '/WinCC_Unified/graphics/') and n.endswith('.svg')]

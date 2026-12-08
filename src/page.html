@@ -184,7 +184,8 @@ dialog.xwide { width: min(1320px, 98vw); }
     <p class="small mut" style="margin-top:0">One ZIP with the graphics, tags and scripts for this plant. The same motion you see here, driven by the PLC run and command bits.</p>
     <label class="opt"><input type="checkbox" id="xU" checked><div><b>WinCC Unified</b> (PC and Unified Comfort Panels)<br><span class="small mut">Custom Web Control with the whole animated plant, plus SVG graphics, graphic lists and a JavaScript for native screen objects.</span></div></label>
     <label class="opt"><input type="checkbox" id="xC" checked><div><b>WinCC Comfort, Advanced and Professional</b> (TIA Portal)<br><span class="small mut">PNG graphics, graphic lists, object table with movement animations. The motion runs either in one VBScript with internal tags, or in a PLC block (no HMI script, also for Basic panels).</span></div></label>
-    <label class="opt"><input type="checkbox" id="xP" checked><div><b>PLC kit</b> (S7-1200/1500)<br><span class="small mut">PlantIO data block, starter program in SCL, OPC UA mapping for the bridge, signal list.</span></div></label>
+    <label class="opt"><input type="checkbox" id="xP" checked><div><b>PLC kit</b> (S7-1200/1500)<br><span class="small mut">PlantIO data block, PLC tag tables with addresses, OPC UA mapping for the bridge, signal list. Your own PLC program stays as it is.</span></div></label>
+    <label class="opt"><input type="checkbox" id="xEx"><div><b>Example program (optional)</b><br><span class="small mut">An SCL block that runs this plant on its own, to look at or to start from. Do not call it next to your own program: both would write the same outputs.</span></div></label>
     <div class="grid2">
       <div class="row"><span>HMI screen size</span><select id="xRes">
         <option value="800x480">800 × 480 (7")</option><option value="1024x600">1024 × 600 (9")</option><option value="1280x800" selected>1280 × 800 (12/15")</option>
