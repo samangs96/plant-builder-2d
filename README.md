@@ -19,7 +19,7 @@ and test your program against a moving plant instead of a tag table.
 ## What it does
 
 - **Build** a plant by clicking parts onto conveyors. Drag, rotate, set lengths and angles.
-  Eight sample plants are included (bottling, packaging, tank farm, robot cell, machines from
+  Nine sample plants are included (bottling, packaging, tank farm, robot cell, machines from
   parts and more).
 - **Machine from parts:** put your own machine together in a separate editor. Start from a frame,
   box, column, table, tank or a photo of your machine, then add cylinders, linear axes, motors,
