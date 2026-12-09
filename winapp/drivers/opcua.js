@@ -198,7 +198,8 @@ class OpcUaDriver {
     const D = opc.DataType;
     if (dt === D.Boolean) return !!v;
     if (dt === D.Float || dt === D.Double) return +v || 0;
-    if (dt === D.Int64 || dt === D.UInt64) return [0, Math.round(+v) || 0];
+    if (dt === D.Int64) { const x = Math.round(+v) || 0; return [Math.floor(x / 0x100000000) | 0, x >>> 0]; }
+    if (dt === D.UInt64) { const x = Math.max(0, Math.round(+v) || 0); return [Math.floor(x / 0x100000000) >>> 0, x >>> 0]; }
     /* clamp to the type, so an out-of-range value is written as the limit instead of being refused */
     const R = { [D.SByte]: [-128, 127], [D.Byte]: [0, 255], [D.Int16]: [-32768, 32767], [D.UInt16]: [0, 65535], [D.Int32]: [-2147483648, 2147483647], [D.UInt32]: [0, 4294967295] }[dt];
     const x = Math.round(+v) || 0;
@@ -230,7 +231,8 @@ class OpcUaDriver {
         const dvs = await this.session.read(this.qRead);
         dvs.forEach((dv, i) => {
           if (!good(dv.statusCode) || !dv.value) return;
-          let v = dv.value.value; if (Array.isArray(v)) v = v[1];
+          let v = dv.value.value;
+          if (Array.isArray(v)) v = (dv.value.dataType === o.DataType.Int64 ? (v[0] | 0) : (v[0] >>> 0)) * 0x100000000 + (v[1] >>> 0);
           out[this.qTags[i]] = typeof v === 'boolean' ? v : +v;
         });
       }

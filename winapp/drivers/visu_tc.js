@@ -101,7 +101,7 @@ function build(spec, opt) {
     const p = it.p || {};
     if (it.t === 'Rectangle') b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#eef1f4', frame: p.BackColor || '#eef1f4' });
     else if (it.t === 'Text') b.rect(p.Left, p.Top, p.Width, p.Height, { fill: '#eef1f4', frame: '#eef1f4', text: it.text, color: p.ForeColor, size: p['Font.Size'], align: 'LEFT' });
-    else if (it.t === 'GraphicView') { const img = (spec.graphics || []).find((g) => g.name === p.Graphic); if (img) { images.push(img.name); b.image(p.Left, p.Top, p.Width, p.Height, opt.pool + '.' + img.name); } }
+    else if (it.t === 'GraphicView') { const img = (spec.graphics || []).find((g) => g.name === p.Graphic); if (img) { if (images.indexOf(img.name) < 0) images.push(img.name); b.image(p.Left, p.Top, p.Width, p.Height, opt.pool + '.' + img.name); } }
     else if (it.t === 'Button' && it.tap) { b.button(p.Left, p.Top, p.Width, p.Height, it.text, v(it.tap)); if (hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
     else if (it.t === 'Circle' && it.lamp) b.rect(p.CenterX - p.Radius, p.CenterY - p.Radius, 2 * p.Radius, 2 * p.Radius, { shape: 'VISU_ST_CIRCLE', fill: p.BackColor || '#90a4ae', onFill: it.lamp.on, frame: '#263238', toggle: v(it.lamp.tag) });
     else if (it.t === 'IOField' && it.value) b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value), size: p['Font.Size'] || 10 });
@@ -119,7 +119,7 @@ function plain(spec, opt) {
     const box = { x: R(p.Left || 0), y: R(p.Top || 0), w: Math.max(2, R(p.Width || 2)), h: Math.max(2, R(p.Height || 2)) };
     if (it.t === 'Rectangle') out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#eef1f4' }, box));
     else if (it.t === 'Text') out.push(Object.assign({ kind: 'rect', transparent: true, fill: '#eef1f4', text: it.text, color: p.ForeColor || '#37474f', size: p['Font.Size'], align: 'LEFT' }, box));
-    else if (it.t === 'GraphicView') { const g = (spec.graphics || []).find((x) => x.name === p.Graphic); if (g) { images.push(g.name); out.push(Object.assign({ kind: 'image', image: g.name }, box)); } }
+    else if (it.t === 'GraphicView') { const g = (spec.graphics || []).find((x) => x.name === p.Graphic); if (g) { if (images.indexOf(g.name) < 0) images.push(g.name); out.push(Object.assign({ kind: 'image', image: g.name }, box)); } }
     else if (it.t === 'Button' && it.tap) { out.push(Object.assign({ kind: 'button', text: it.text, tap: v(it.tap) }, box)); if (hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
     else if (it.t === 'Circle' && it.lamp) out.push({ kind: 'circle', x: R(p.CenterX - p.Radius), y: R(p.CenterY - p.Radius), w: 2 * p.Radius, h: 2 * p.Radius, fill: p.BackColor || '#90a4ae', frame: '#263238', onFill: it.lamp.on, toggle: v(it.lamp.tag) });
     else if (it.t === 'IOField' && it.value) out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value), size: p['Font.Size'] || 10 }, box));

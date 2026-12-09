@@ -7,20 +7,21 @@ const path = require('path');
 const { Client } = require('ads-client');
 const { helper } = require('./pshelper');
 
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
 const ENC = {
   BOOL: [1, (b, v) => b.writeUInt8(v ? 1 : 0, 0), (b) => b.readUInt8(0) !== 0],
   BIT: [1, (b, v) => b.writeUInt8(v ? 1 : 0, 0), (b) => b.readUInt8(0) !== 0],
-  BYTE: [1, (b, v) => b.writeUInt8(v & 0xff, 0), (b) => b.readUInt8(0)],
-  USINT: [1, (b, v) => b.writeUInt8(v & 0xff, 0), (b) => b.readUInt8(0)],
-  SINT: [1, (b, v) => b.writeInt8(Math.max(-128, Math.min(127, v)), 0), (b) => b.readInt8(0)],
-  INT: [2, (b, v) => b.writeInt16LE(Math.max(-32768, Math.min(32767, v)), 0), (b) => b.readInt16LE(0)],
-  UINT: [2, (b, v) => b.writeUInt16LE(v & 0xffff, 0), (b) => b.readUInt16LE(0)],
-  WORD: [2, (b, v) => b.writeUInt16LE(v & 0xffff, 0), (b) => b.readUInt16LE(0)],
-  DINT: [4, (b, v) => b.writeInt32LE(v | 0, 0), (b) => b.readInt32LE(0)],
-  UDINT: [4, (b, v) => b.writeUInt32LE(v >>> 0, 0), (b) => b.readUInt32LE(0)],
-  DWORD: [4, (b, v) => b.writeUInt32LE(v >>> 0, 0), (b) => b.readUInt32LE(0)],
-  REAL: [4, (b, v) => b.writeFloatLE(v, 0), (b) => b.readFloatLE(0)],
-  LREAL: [8, (b, v) => b.writeDoubleLE(v, 0), (b) => b.readDoubleLE(0)],
+  BYTE: [1, (b, v) => b.writeUInt8(clamp(v, 0, 255), 0), (b) => b.readUInt8(0)],
+  USINT: [1, (b, v) => b.writeUInt8(clamp(v, 0, 255), 0), (b) => b.readUInt8(0)],
+  SINT: [1, (b, v) => b.writeInt8(clamp(v, -128, 127), 0), (b) => b.readInt8(0)],
+  INT: [2, (b, v) => b.writeInt16LE(clamp(v, -32768, 32767), 0), (b) => b.readInt16LE(0)],
+  UINT: [2, (b, v) => b.writeUInt16LE(clamp(v, 0, 65535), 0), (b) => b.readUInt16LE(0)],
+  WORD: [2, (b, v) => b.writeUInt16LE(clamp(v, 0, 65535), 0), (b) => b.readUInt16LE(0)],
+  DINT: [4, (b, v) => b.writeInt32LE(clamp(v, -2147483648, 2147483647), 0), (b) => b.readInt32LE(0)],
+  UDINT: [4, (b, v) => b.writeUInt32LE(clamp(v, 0, 4294967295), 0), (b) => b.readUInt32LE(0)],
+  DWORD: [4, (b, v) => b.writeUInt32LE(clamp(v, 0, 4294967295), 0), (b) => b.readUInt32LE(0)],
+  REAL: [4, (b, v) => b.writeFloatLE(+v || 0, 0), (b) => b.readFloatLE(0)],
+  LREAL: [8, (b, v) => b.writeDoubleLE(+v || 0, 0), (b) => b.readDoubleLE(0)],
 };
 
 class AdsDriver {
@@ -85,7 +86,7 @@ class AdsDriver {
       for (const t in values) {
         const m = this.map[t]; if (!m || m.d !== 'I') continue;
         const v = values[t]; if (!full && this.last[t] === v) continue;
-        const b = Buffer.alloc(m.size); m.enc[1](b, typeof v === 'boolean' ? v : Math.round(+v) || 0);
+        const b = Buffer.alloc(m.size); m.enc[1](b, typeof v === 'boolean' ? v : (+v || 0));
         w.push({ indexGroup: m.ig, indexOffset: m.io, value: b }); wt.push(t);
       }
       let werr = '';

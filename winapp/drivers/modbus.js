@@ -81,7 +81,7 @@ class Server {
     c.on('data', (d) => {
       buf = Buffer.concat([buf, d]);
       while (buf.length >= 7) {
-        const len = buf.readUInt16BE(4); if (len < 2 || len > 254) { c.destroy(); return; }
+        const len = buf.readUInt16BE(4); if (buf.readUInt16BE(2) !== 0 || len < 2 || len > 254) { c.destroy(); return; }
         if (buf.length < 6 + len) break;
         const fr = buf.subarray(0, 6 + len); buf = buf.subarray(6 + len);
         const out = this.handle(fr.readUInt8(7), fr.subarray(8));
@@ -141,8 +141,9 @@ class Client {
     return new Promise((res, rej) => {
       const s = net.createConnection({ host, port }); this.s = s; s.setNoDelay(true);
       const t = setTimeout(() => { s.destroy(); rej(new Error(`no answer from ${host}:${port} (is the Modbus server of the PLC on, and the port open?)`)); }, 4000);
-      s.once('connect', () => { clearTimeout(t); res(); });
-      s.once('error', (e) => { clearTimeout(t); rej(e.code === 'ECONNREFUSED' ? new Error(`${host}:${port} refused the connection: no Modbus TCP server is running there`) : e); });
+      const onErr = (e) => { clearTimeout(t); rej(e.code === 'ECONNREFUSED' ? new Error(`${host}:${port} refused the connection: no Modbus TCP server is running there`) : e); };
+      s.once('connect', () => { clearTimeout(t); s.removeListener('error', onErr); s.on('error', (e) => { this.dead = true; this.log('modbus client: ' + e.message); }); res(); });
+      s.once('error', onErr);
       s.on('data', (d) => this.rx(d));
       s.on('close', () => { this.dead = true; for (const [, w] of this.wait) w.rej(new Error('connection closed')); this.wait.clear(); });
     });
@@ -150,7 +151,9 @@ class Client {
   rx(d) {
     this.buf = Buffer.concat([this.buf, d]);
     while (this.buf.length >= 7) {
-      const len = this.buf.readUInt16BE(4); if (this.buf.length < 6 + len) break;
+      const len = this.buf.readUInt16BE(4);
+      if (this.buf.readUInt16BE(2) !== 0 || len < 2 || len > 254) { this.s.destroy(); return; }
+      if (this.buf.length < 6 + len) break;
       const fr = this.buf.subarray(0, 6 + len); this.buf = this.buf.subarray(6 + len);
       const w = this.wait.get(fr.readUInt16BE(0)); if (!w) continue;
       this.wait.delete(fr.readUInt16BE(0)); clearTimeout(w.t);
@@ -164,8 +167,8 @@ class Client {
     h.writeUInt16BE(id, 0); h.writeUInt16BE(0, 2); h.writeUInt16BE(pdu.length + 1, 4); h.writeUInt8(this.cfg.unit & 0xff, 6);
     return new Promise((res, rej) => { const t = setTimeout(() => { this.wait.delete(id); rej(new Error('timeout at ' + what)); }, 3000); this.wait.set(id, { res, rej, t, what }); this.s.write(Buffer.concat([h, pdu])); });
   }
-  async readBits(fc, a, n) { const out = []; for (let o = 0; o < n; o += 2000) { const k = Math.min(2000, n - o), q = Buffer.alloc(5); q[0] = fc; q.writeUInt16BE(a + o, 1); q.writeUInt16BE(k, 3); const r = await this.req(q, `${fc === 1 ? 'coil' : 'discrete input'} ${a + o}`); for (let i = 0; i < k; i++) out.push((r[2 + (i >> 3)] >> (i & 7)) & 1); } return out; }
-  async readRegs(fc, a, n) { const out = []; for (let o = 0; o < n; o += 125) { const k = Math.min(125, n - o), q = Buffer.alloc(5); q[0] = fc; q.writeUInt16BE(a + o, 1); q.writeUInt16BE(k, 3); const r = await this.req(q, `${fc === 3 ? 'holding' : 'input'} register ${a + o}`); for (let i = 0; i < k; i++) out.push(r.readUInt16BE(2 + 2 * i)); } return out; }
+  async readBits(fc, a, n) { const out = []; for (let o = 0; o < n; o += 2000) { const k = Math.min(2000, n - o), q = Buffer.alloc(5); q[0] = fc; q.writeUInt16BE(a + o, 1); q.writeUInt16BE(k, 3); const r = await this.req(q, `${fc === 1 ? 'coil' : 'discrete input'} ${a + o}`); if (r.length < 2 + Math.ceil(k / 8)) throw new Error('short Modbus response at bit ' + (a + o)); for (let i = 0; i < k; i++) out.push((r[2 + (i >> 3)] >> (i & 7)) & 1); } return out; }
+  async readRegs(fc, a, n) { const out = []; for (let o = 0; o < n; o += 125) { const k = Math.min(125, n - o), q = Buffer.alloc(5); q[0] = fc; q.writeUInt16BE(a + o, 1); q.writeUInt16BE(k, 3); const r = await this.req(q, `${fc === 3 ? 'holding' : 'input'} register ${a + o}`); if (r.length < 2 + 2 * k) throw new Error('short Modbus response at register ' + (a + o)); for (let i = 0; i < k; i++) out.push(r.readUInt16BE(2 + 2 * i)); } return out; }
   async writeBits(a, arr) { for (let o = 0; o < arr.length; o += 1968) { const k = Math.min(1968, arr.length - o), nb = Math.ceil(k / 8), q = Buffer.alloc(6 + nb); q[0] = 15; q.writeUInt16BE(a + o, 1); q.writeUInt16BE(k, 3); q[5] = nb; for (let i = 0; i < k; i++) if (arr[o + i]) q[6 + (i >> 3)] |= 1 << (i & 7); await this.req(q, 'coil ' + (a + o)); } }
   async writeRegs(a, arr) { for (let o = 0; o < arr.length; o += 123) { const k = Math.min(123, arr.length - o), q = Buffer.alloc(6 + 2 * k); q[0] = 16; q.writeUInt16BE(a + o, 1); q.writeUInt16BE(k, 3); q[5] = 2 * k; for (let i = 0; i < k; i++) q.writeUInt16BE(arr[o + i] & 0xffff, 6 + 2 * i); await this.req(q, 'holding register ' + (a + o)); } }
 
@@ -202,6 +205,20 @@ class Client {
     sp = Client.span(p.hr); if (sp) { const r = await this.readRegs(4, sp[0], sp[1]); for (const e of p.hr) out[e.tag] = fromRegs(e, r.slice(e.n - sp[0], e.n - sp[0] + e.k), le); }
     return { ok: true, values: out };
   }
+  /* read-only check on connect: verifies the configured Modbus areas exist without overwriting PLC coils/registers with 0 */
+  async probe() {
+    const p = this.p, c = this.cfg;
+    if (c.layout === 'image') {
+      const nI = Math.ceil(p.bytes.I / 2), nQ = Math.ceil(p.bytes.Q / 2);
+      if (nI) await this.readRegs(3, c.wr, nI);
+      if (nQ) await this.readRegs(c.fc === 4 ? 4 : 3, c.rd, nQ);
+      return;
+    }
+    let sp = Client.span(p.di); if (sp) await this.readBits(1, sp[0], sp[1]);
+    sp = Client.span(p.ir); if (sp) await this.readRegs(3, sp[0], sp[1]);
+    sp = Client.span(p.co); if (sp) await this.readBits(2, sp[0], sp[1]);
+    sp = Client.span(p.hr); if (sp) await this.readRegs(4, sp[0], sp[1]);
+  }
   close() { try { this.s.destroy(); } catch (e) { /* gone */ } return Promise.resolve(); }
 }
 
@@ -221,7 +238,7 @@ class ModbusDriver {
     const host = String(cfg.mbHost || '127.0.0.1').trim();
     const c = new Client(this.log, p, { host, port, unit, layout: cfg.mbLayout === 'image' ? 'image' : 'bits', wr: +cfg.mbWr || 0, rd: cfg.mbRd == null || cfg.mbRd === '' ? 100 : +cfg.mbRd, fc: +cfg.mbFc === 4 ? 4 : 3, order: cfg.mbOrder === 'le' ? 'le' : 'be' });
     await c.open();
-    try { await c.exchange({}); } catch (e) { await c.close(); throw new Error(`connected to ${host}:${port}, but ${e.message}. Check the Modbus areas of the PLC (Connection > Modbus map).`); }
+    try { await c.probe(); } catch (e) { await c.close(); throw new Error(`connected to ${host}:${port}, but ${e.message}. Check the Modbus areas of the PLC (Connection > Modbus map).`); }
     this.x = c;
     return { ok: true, msg: `Modbus TCP client to ${host}:${port} (unit ${unit}, layout ${c.cfg.layout}).`, missing };
   }

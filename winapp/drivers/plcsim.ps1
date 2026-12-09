@@ -217,19 +217,23 @@ while ($true) {
         }
         try { UpdateTags } catch { }
         $have = @{}
-        try { foreach ($t in (Prop $inst 'TagInfos')) { $have[([string]$t.Name).ToLower()] = $true } } catch { }
+        try { foreach ($t in (Prop $inst 'TagInfos')) { $have[([string]$t.Name).ToLower()] = [string]$t.Name } } catch { }
         $script:types = @{}; $script:reads = @(); $script:names = @{}; $missing = @()
         foreach ($s in $q.signals) {
           $n = [string]$q.prefix + [string]$s.tag
-          $script:types[$n] = [string]$s.t
-          if ($have.Count -gt 0 -and -not $have.ContainsKey($n.ToLower())) { $missing += [string]$s.tag; continue }
-          $script:names[[string]$s.tag] = $n
+          $key = $n.ToLower()
+          if ($have.Count -gt 0 -and -not $have.ContainsKey($key)) { $missing += [string]$s.tag; continue }
+          $actual = if ($have.ContainsKey($key)) { $have[$key] } else { $n }
+          $script:types[$actual] = [string]$s.t
+          $script:names[[string]$s.tag] = $actual
           if (($s.d -eq 'Q') -ne [bool]$q.mirror) { $script:reads += [string]$s.tag }
         }
         Send @{ id = $id; ok = $true; instance = $name; state = $st; missing = $missing; tags = $have.Count }
       }
       'x' {
         if (-not $inst) { throw 'not connected' }
+        $stNow = State
+        if ($stNow -eq 'Off') { throw 'PLCSIM Advanced instance is powered off' }
         # After a new download from TIA the instance's tag list is out of date (NotUpToDate, -47):
         # refresh it and do the exchange again, so the link keeps working without reconnecting.
         for ($try = 0; $try -lt 2; $try++) {
@@ -247,8 +251,9 @@ while ($true) {
           if ($try -eq 0 -and $mode -ne 'address' -and (($werr + $rerr) -match 'NotUpToDate|-47|DoesNotExist|not exist')) { try { UpdateTags } catch { } } else { break }
         }
         $r = @{ id = $id; ok = $true; values = $v; state = (State) }
-        if ($werr) { $r.warn = 'write: ' + $werr }
-        if ($rerr) { $r.warn = 'read: ' + $rerr }
+        if ($werr -and $rerr) { $r.warn = 'write: ' + $werr + '; read: ' + $rerr }
+        elseif ($werr) { $r.warn = 'write: ' + $werr }
+        elseif ($rerr) { $r.warn = 'read: ' + $rerr }
         Send $r
       }
       'run' { if (-not $inst) { throw 'not connected' }; if ((State) -eq 'Off') { [void](CallDefaults $inst 'PowerOn' $null) }; [void](CallDefaults $inst 'Run' $null); Send @{ id = $id; ok = $true; state = (State) } }

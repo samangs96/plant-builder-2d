@@ -37,7 +37,7 @@ function menu() {
       { role: 'reload', label: 'Reload' }, { type: 'separator' },
       { role: 'resetZoom', label: 'Actual size' }, { role: 'zoomIn', label: 'Zoom in' }, { role: 'zoomOut', label: 'Zoom out' }, { type: 'separator' },
       { role: 'togglefullscreen', label: 'Full screen' },
-      { label: 'Touch panel mode (kiosk)', type: 'checkbox', click: (m) => { if (win) win.setKiosk(m.checked); } },
+      { label: 'Touch panel mode (kiosk)', type: 'checkbox', checked: process.argv.includes('--kiosk'), click: (m) => { if (win) win.setKiosk(m.checked); } },
       { type: 'separator' }, { role: 'toggleDevTools', label: 'Developer tools' }] },
     { label: 'Tools', submenu: [
       { label: 'Photo to HMI graphic…', click: () => { if (win) win.webContents.send('pb:menu', 'pic'); } },
@@ -73,17 +73,21 @@ ipcMain.handle('pb:save', async (ev, name, data) => {
 });
 ipcMain.handle('pb:reveal', (ev, p) => { if (p) shell.showItemInFolder(p); else shell.openPath(outDir()); return true; });
 
+let connSeq = 0;
 async function drop() {
-  const d = drv; drv = null; drvName = '';
+  connSeq++;
+  const d = drv; drv = null; drvName = ''; lastErr = '';
   if (d) { try { await d.disconnect(); } catch (e) { /* ignore */ } }
 }
 ipcMain.handle('pb:connect', async (ev, cfg) => {
   await drop();
+  const seq = ++connSeq;
   const file = DRIVERS[cfg && cfg.driver]; if (!file) return { ok: false, error: 'unknown driver' };
   const D = require(file), d = new D(log);
   log(`connect ${cfg.driver} ${cfg.endpoint || cfg.instance || cfg.ams || ''}`);
   try {
     const r = await d.connect(cfg);
+    if (seq !== connSeq) { try { await d.disconnect(); } catch (x) { /* stale */ } return { ok: false, error: 'connection superseded' }; }
     drv = d; drvName = cfg.driver;
     log('connected: ' + r.msg + (r.missing && r.missing.length ? ' missing: ' + r.missing.join(',') : ''));
     return r;
@@ -130,7 +134,10 @@ ipcMain.handle('pb:plcsim-list', async () => require('./drivers/plcsim').instanc
 ipcMain.handle('pb:plcsim-cmd', async (ev, c) => (c === 'run' || c === 'stop') ? require('./drivers/plcsim').cmd(c) : { ok: false, error: 'unknown' });
 /* TIA Portal Openness: drivers/tia.ps1 runs in a new PowerShell for every job (so it never keeps TIA attached).
    Only the open project on this PC is changed; nothing goes online and nothing is deleted. */
-const tiaLog = (k) => path.join(__dirname, (k || 'tia') + '_last.log');
+function tiaLog(k) {
+  const name = (k || 'tia') + '_last.log', local = path.join(__dirname, name);
+  try { fs.accessSync(__dirname, fs.constants.W_OK); return local; } catch (e) { return path.join(outDir(), name); }
+}
 let tiaBusy = false, tiaProc = null;
 app.on('before-quit', () => { if (tiaProc) { try { tiaProc.kill(); } catch (e) { /* gone */ } } });
 /* kind 'tia' (drivers/tia.ps1, TIA Portal Openness) or 'tc' (drivers/tc.ps1, TwinCAT Automation Interface) */
@@ -154,8 +161,8 @@ function runTia(job, kind) {
       if (m.done) last = m;
     });
     p.stderr.on('data', (d) => { err = (err + d.toString()).slice(-3000); });
-    p.on('exit', (code) => { clearTimeout(t); tiaBusy = false; tiaProc = null; resolve(last || { ok: false, error: 'PowerShell ended (' + code + '). ' + err.slice(-600) }); });
-    p.on('error', (e) => { clearTimeout(t); tiaBusy = false; resolve({ ok: false, error: e.message }); });
+    p.on('close', (code) => { clearTimeout(t); tiaBusy = false; tiaProc = null; resolve(last || { ok: false, error: 'PowerShell ended (' + code + '). ' + err.slice(-600) }); });
+    p.on('error', (e) => { clearTimeout(t); tiaBusy = false; tiaProc = null; resolve({ ok: false, error: e.message }); });
   });
 }
 ipcMain.handle('pb:tia', (ev, job) => runTia(job || { cmd: 'info' }));
@@ -194,7 +201,7 @@ ipcMain.handle('pb:cds', async (ev, job) => {
   const images = r.images.filter((n) => job.png && job.png[n]);
   for (const n of images) fs.writeFileSync(path.join(idir, n + '.png'), Buffer.from(job.png[n], 'base64'));
   const data = { name: spec.screen.name, w: spec.screen.w, h: spec.screen.h, pool, io: job.io || 'PlantIO', elements: r.elements, images: images.map((n) => ({ name: n })),
-    gvlName: r.hmiVars.length ? 'PlantHMI' : '', gvlDecl: g.decl.replace(/\{attribute 'qualified_only'\}\r\n/, "{attribute 'qualified_only'}\r\n") };
+    gvlName: r.hmiVars.length ? 'PlantHMI' : '', gvlDecl: g.decl };
   const script = path.join(dir, 'PlantBuilder_Screen.py');
   fs.copyFileSync(path.join(__dirname, 'drivers', 'codesys_screen.py'), script);
   const save = () => fs.writeFileSync(path.join(dir, 'PlantBuilder_job.json'), JSON.stringify(data, null, 1));

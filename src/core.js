@@ -396,9 +396,14 @@ class Sim {
     const A = analyze(this.scene);
     this.lanes = A.lanes; this.att = A.att; this.byId = A.byId; this.laneById = {};
     for (const L of this.lanes) this.laneById[L.id] = L;
+    /* a robot that was removed or detached drops what it carried */
+    for (const r of this.scene.els) if (r.type === 'robot' && !this.att[r.id] && this.es[r.id]) { this.es[r.id].carry = null; this.es[r.id].cyc = false; this.es[r.id].u = 0; }
     const keep = [];
     for (const p of this.prods) {
-      if (p.mode === 'push' || p.mode === 'robot' || p.mode === 'held' || p.mode === 'fall') { keep.push(p); continue; }
+      if (p.mode === 'push') { keep.push(p); continue; }
+      /* products held by a gripper or a robot stay only while that machine is still in the plant */
+      if (p.mode === 'held' || p.mode === 'fall') { if (p.by && this.byId[p.by]) keep.push(p); continue; }
+      if (p.mode === 'robot') { if (this.scene.els.some((r) => r.type === 'robot' && this.att[r.id] && this.es[r.id] && this.es[r.id].carry === p)) keep.push(p); continue; }
       const L = p.lane && this.laneById[p.lane.id];
       if (!L || !PRODUCTS[p.t]) continue;
       p.lane = L; p.s = Math.min(p.s, L.p.len); L.prods.push(p); this.place(p); keep.push(p);
@@ -432,6 +437,7 @@ class Sim {
     this.mfree = this.scene.els.filter(e => e.type === 'machine' && !this.att[e.id]);
     this.txs = this.scene.els.filter(e => e.type === 'tx' && this.att[e.id]);
     this.force = this.force || {};
+    for (const k of Object.keys(this.force)) if (!this.sig.some((s) => s.tag === k)) delete this.force[k];
     this.srcs = this.scene.els.filter(e => e.type === 'src' && this.att[e.id]);
     this.sens = this.scene.els.filter(e => SENS[e.type] && this.att[e.id]);
     this.valves = this.scene.els.filter(e => e.type === 'valve');

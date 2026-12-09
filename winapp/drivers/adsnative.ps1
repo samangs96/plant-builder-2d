@@ -70,16 +70,17 @@ function AdsErr([int]$c) {
 }
 $TYPESIZE = @{ BOOL = 1; BIT = 1; BYTE = 1; USINT = 1; SINT = 1; INT = 2; UINT = 2; WORD = 2; DINT = 4; UDINT = 4; DWORD = 4; REAL = 4; LREAL = 8 }
 
+function Lim($v, [double]$lo, [double]$hi) { $x = [double]$v; if ([double]::IsNaN($x)) { $x = 0 }; return [Math]::Round([Math]::Max($lo, [Math]::Min($hi, $x))) }
 function Encode([string]$type, $v) {
   switch ($type) {
     { $_ -in 'BOOL', 'BIT' } { return [byte[]]@($(if ($v -and "$v" -ne 'False' -and "$v" -ne '0') { 1 } else { 0 })) }
-    { $_ -in 'BYTE', 'USINT' } { return [byte[]]@([byte]([int]$v -band 0xFF)) }
-    'SINT' { $x = [Math]::Max(-128, [Math]::Min(127, [int]$v)); return [byte[]]@([byte]($x -band 0xFF)) }
-    'INT' { $x = [Math]::Max(-32768, [Math]::Min(32767, [int]$v)); return [BitConverter]::GetBytes([int16]$x) }
-    { $_ -in 'UINT', 'WORD' } { return [BitConverter]::GetBytes([uint16]([int]$v -band 0xFFFF)) }
-    'DINT' { return [BitConverter]::GetBytes([int32]$v) }
-    { $_ -in 'UDINT', 'DWORD' } { return [BitConverter]::GetBytes([uint32]([int64]$v -band 0xFFFFFFFF)) }
-    'REAL' { return [BitConverter]::GetBytes([single]$v) }
+    { $_ -in 'BYTE', 'USINT' } { return [byte[]]@([byte](Lim $v 0 255)) }
+    'SINT' { $x = [int](Lim $v -128 127); return [byte[]]@([byte]($x -band 0xFF)) }
+    'INT' { return [BitConverter]::GetBytes([int16](Lim $v -32768 32767)) }
+    { $_ -in 'UINT', 'WORD' } { return [BitConverter]::GetBytes([uint16](Lim $v 0 65535)) }
+    'DINT' { return [BitConverter]::GetBytes([int32](Lim $v -2147483648 2147483647)) }
+    { $_ -in 'UDINT', 'DWORD' } { return [BitConverter]::GetBytes([uint32](Lim $v 0 4294967295)) }
+    'REAL' { return [BitConverter]::GetBytes([single][double]$v) }
     'LREAL' { return [BitConverter]::GetBytes([double]$v) }
   }
   throw "type $type not supported"
@@ -194,8 +195,9 @@ while ($true) {
         # a new download makes every handle invalid: get them again and do the exchange once more
         if ($x.codes | Where-Object { $_ -eq 0x710 -or $_ -eq 0x711 -or $_ -eq 0x751 -or $_ -eq 0x705 }) { try { [void](Resolve); $x = Exchange $q.w } catch { } }
         $r = @{ id = $id; ok = $true; values = $x.v }
-        if ($x.werr) { $r.warn = 'write: ' + $x.werr }
-        if ($x.rerr) { $r.warn = 'read: ' + $x.rerr }
+        if ($x.werr -and $x.rerr) { $r.warn = 'write: ' + $x.werr + '; read: ' + $x.rerr }
+        elseif ($x.werr) { $r.warn = 'write: ' + $x.werr }
+        elseif ($x.rerr) { $r.warn = 'read: ' + $x.rerr }
         Send $r
       }
       'close' { Release; $script:req = $null; if ($script:port -gt 0) { [void][PbAds]::AdsPortCloseEx($script:port); $script:port = 0 }; Send @{ id = $id; ok = $true } }

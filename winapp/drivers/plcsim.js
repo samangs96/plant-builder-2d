@@ -24,6 +24,7 @@ class Helper {
       try { p = spawn(this.exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); }
       catch (e) { resolve({ ok: false, error: e.message }); return; }
       this.p = p;
+      p.stdin.on('error', () => {});
       const t = setTimeout(() => resolve({ ok: false, error: 'PowerShell did not answer in 20 s. ' + this.err.slice(-300) }), 20000);
       p.on('error', (e) => { clearTimeout(t); resolve({ ok: false, error: e.message }); });
       p.stderr.on('data', (d) => { this.err = (this.err + d.toString()).slice(-4000); });
@@ -46,7 +47,8 @@ class Helper {
     return new Promise((resolve) => {
       const t = setTimeout(() => { this.wait.delete(id); resolve({ ok: false, error: cmd + ': no answer from PLCSIM Advanced' }); }, ms || 8000);
       this.wait.set(id, (m) => { clearTimeout(t); resolve(m); });
-      this.p.stdin.write(JSON.stringify(Object.assign({ id, cmd }, args || {})) + '\n');
+      try { this.p.stdin.write(JSON.stringify(Object.assign({ id, cmd }, args || {})) + '\n'); }
+      catch (e) { clearTimeout(t); this.wait.delete(id); resolve({ ok: false, error: e.message }); }
     });
   }
   stop() { if (this.p) { try { this.p.stdin.write(JSON.stringify({ id: 0, cmd: 'quit' }) + '\n'); } catch (e) { /* gone */ } const p = this.p; setTimeout(() => { try { p.kill(); } catch (e) { /* gone */ } }, 800); } }

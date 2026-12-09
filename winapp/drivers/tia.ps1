@@ -24,16 +24,21 @@ try {
   }
 } catch { Note ('registry: ' + $_.Exception.Message) }
 $pf = $env:ProgramFiles
+$diskDlls = @()
 foreach ($v in 'V21', 'V20', 'V19', 'V18') {
   $api = Join-Path $pf ('Siemens\Automation\Portal ' + $v + '\PublicAPI')
   if (Test-Path $api) {
-    foreach ($f in Get-ChildItem $api -Recurse -Filter 'Siemens.Engineering*.dll' -ErrorAction SilentlyContinue) { Note ('file ' + $f.FullName) }
+    foreach ($f in Get-ChildItem $api -Recurse -Filter 'Siemens.Engineering*.dll' -ErrorAction SilentlyContinue) {
+      Note ('file ' + $f.FullName)
+      if ($f.Name -in @('Siemens.Engineering.dll', 'Siemens.Engineering.Base.dll')) { $diskDlls += $f.FullName }
+    }
   }
 }
 # up to V20 one Siemens.Engineering.dll; V21 splits it (net48\Siemens.Engineering.Base.dll + Step7 + WinCCUnified ...)
 $main = $dlls | Where-Object { (Split-Path $_ -Leaf) -in @('Siemens.Engineering.dll', 'Siemens.Engineering.Base.dll') -and (Test-Path $_) } | Sort-Object -Descending | Select-Object -First 1
 if (-not $main) {
-  $main = Get-ChildItem (Join-Path $pf 'Siemens\Automation\Portal V21\PublicAPI') -Recurse -Include 'Siemens.Engineering.dll', 'Siemens.Engineering.Base.dll' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'net48' } | Select-Object -First 1 -ExpandProperty FullName
+  $main = $diskDlls | Where-Object { $_ -notmatch '\\net\d' -or $_ -match '\\net48\\' } | Select-Object -First 1
+  if (-not $main) { $main = $diskDlls | Select-Object -First 1 }
 }
 if (-not $main) { Done $false 'TIA Portal Openness was not found (Siemens.Engineering.dll). It is an option of the TIA Portal setup.' }
 Log ('Openness: ' + $main)
@@ -379,12 +384,17 @@ try {
           $cv = $d.ValueConverter
           try { if ($cv.IsFormulaSelected) { $cv.IsFormulaSelected = $false } } catch {}
           $tbl = $cv.MappingTable
-          if (@($tbl.Entries).Count -eq 0) {
+          $curEntries = @($tbl.Entries)
+          if ($curEntries.Count -eq 0) {
             $tbl.ConditionType = [Enum]::Parse((TU 'ConditionType'), 'Range')
             $tRange = TU 'MappingTableEntryRange'
             foreach ($en in $mp.entries) {
               $e = Gen0 $tbl.Entries $tRange
               $e.From = [int]$en.from; $e.To = [int]$en.to; $e.Value = Col ([string]$en.v)
+            }
+          } elseif ($curEntries.Count -eq @($mp.entries).Count) {
+            for ($ei = 0; $ei -lt $curEntries.Count; $ei++) {
+              try { $curEntries[$ei].Value = Col ([string]$mp.entries[$ei].v) } catch {}
             }
           }
           $made.maps++

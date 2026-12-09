@@ -986,7 +986,8 @@ function liveVals() {
     /* manual mode: a Bool Q switches on click; a number Q (axis set point, speed) takes a typed value */
     const qb = sim.mode === 'manual' && s.d === 'Q' && s.t === 'Bool';
     n.classList.toggle('click', qb);
-    n.classList.toggle('fclick', s.d === 'I' || (sim.mode === 'manual' && s.d === 'Q' && !qb) || (sim.mode !== 'manual' && !!n.closest('.psig')));
+    /* everything else takes a force (I/O tab and Properties alike); in manual mode a number Q takes a typed value */
+    n.classList.toggle('fclick', !qb);
     n.classList.toggle('forced', s.tag in sim.force);
   }
   const fn = $('fNote'); if (fn) { const k = Object.keys(sim.force).length; fn.style.display = k ? '' : 'none'; const c = $('fCnt'); if (c) c.textContent = k; }
@@ -1002,13 +1003,24 @@ document.addEventListener('click', (ev) => {
 function forceInput(n) {
   const t = n.dataset.tag, s = sim.sig.find((x) => x.tag === t); if (!s) return;
   const cur = s.d === 'Q' ? sim.Q[t] : sim.I[t];
-  if (s.t === 'Bool') { if (t in sim.force) delete sim.force[t]; else { sim.force[t] = !cur; if (s.d === 'Q') sim.Q[t] = !cur; } liveVals(); return; }
-  const inp = document.createElement('input'); inp.type = 'number'; inp.value = t in sim.force ? sim.force[t] : cur; inp.style.width = '70px';
+  if (s.t === 'Bool') {
+    if (t in sim.force) { delete sim.force[t]; if (s.d === 'I') sim.I[t] = PB.coerce(s.t, sim.readI(s)); }
+    else { sim.force[t] = !cur; if (s.d === 'Q') sim.Q[t] = !cur; else sim.I[t] = !cur; }
+    liveVals(); return;
+  }
+  /* manual mode: a number output is set directly, not forced, so nothing stays forced in PLC mode */
+  const manQ = sim.mode === 'manual' && s.d === 'Q';
+  const inp = document.createElement('input'); inp.type = 'number'; inp.value = !manQ && (t in sim.force) ? sim.force[t] : cur; inp.style.width = '70px';
   n.textContent = ''; n.appendChild(inp); inp.focus(); inp.select();
   let fin = false;
   const done = (apply) => {
     if (fin) return; fin = true;
-    if (apply) { const v = inp.value.trim(); if (v === '') delete sim.force[t]; else if (isFinite(+v)) sim.force[t] = PB.coerce(s.t, +v); }
+    if (apply) {
+      const v = inp.value.trim();
+      if (manQ) { if (v === '') sim.setQ(t, 0); else if (isFinite(+v)) sim.setQ(t, PB.coerce(s.t, +v)); }
+      else if (v === '') { delete sim.force[t]; if (s.d === 'I') sim.I[t] = PB.coerce(s.t, sim.readI(s)); }
+      else if (isFinite(+v)) { const cv = PB.coerce(s.t, +v); sim.force[t] = cv; if (s.d === 'Q') sim.Q[t] = cv; else sim.I[t] = cv; }
+    }
     if (inp.parentNode) inp.remove(); liveVals();
   };
   inp.onkeydown = (e) => { if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); };

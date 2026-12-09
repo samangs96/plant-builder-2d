@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.5.11 (Beta) — fixes
+
+- Modbus TCP client: connecting no longer writes 0 to the PLC's inputs for one cycle (it only
+  reads now); a dropped connection after connecting no longer stops the app; answers with a wrong
+  header or length are refused.
+- Example PLC program and PLC animation (SCL): the 100 ms tick works on S7-1200/1500 (the timer's
+  Q is copied to a pulse bit, because on these CPUs reading Q updates the timer).
+- Example PLC program: sensors and transmitters set to REAL are used as they are (no second
+  scaling), so the heater switches off; separate START/STOP buttons and E-stops now start and
+  stop the line and drive the signal light.
+- TwinCAT ADS: REAL and LREAL values keep their decimals; whole numbers are limited to their type.
+- OPC UA: 64-bit integers (negative and large values) are written and read correctly.
+- S7-PLCSIM Advanced: tag names are matched in the PLC's own spelling; a powered-off instance is
+  reported at once; read and write warnings are both shown.
+- TIA Portal: Openness of V18 to V20 is also found on disk; a rebuild updates the lamp colors.
+- TwinCAT/CODESYS screens: a picture used twice is added once.
+- I/O tab: outputs can be forced there too (as in Properties); in manual mode a typed number sets
+  the output directly instead of forcing it, so nothing stays forced in PLC mode.
+- Removing a robot or a machine that holds a product removes that product too.
+- Export: renamed tags are no longer renamed twice in the IO_tags files; the exported files show
+  the right version.
+- Log files go to Documents\Plant Builder when the app folder is read-only (e.g. Program Files).
+
 ## v0.5.10 (Beta) — first public release
 
 - First release on GitHub, under the GNU GPL v3.0.
