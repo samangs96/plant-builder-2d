@@ -21,7 +21,8 @@ from asyncua import Client, ua
 
 HERE = pathlib.Path(__file__).resolve().parent
 log = logging.getLogger("bridge")
-VTYPE = {"Int": ua.VariantType.Int16, "DInt": ua.VariantType.Int32, "Real": ua.VariantType.Float, "Bool": ua.VariantType.Boolean}
+VTYPE = {"Int": ua.VariantType.Int16, "DInt": ua.VariantType.Int32, "Real": ua.VariantType.Float, "Bool": ua.VariantType.Boolean,
+         "Word": ua.VariantType.UInt16, "DWord": ua.VariantType.UInt32}
 
 
 def to_variant(value, typ):
@@ -31,7 +32,8 @@ def to_variant(value, typ):
         v = float(value)
     else:
         v = int(round(float(value))) if value is not None and math.isfinite(float(value)) else 32767
-        v = max(-32768, min(32767, v)) if typ == "Int" else v
+        lim = {"Int": (-32768, 32767), "DInt": (-2147483648, 2147483647), "Word": (0, 65535), "DWord": (0, 4294967295)}.get(typ)
+        v = max(lim[0], min(lim[1], v)) if lim else v
     # Value only, no status code or timestamps: S7-1500 rejects writes that carry them.
     return ua.DataValue(Value=ua.Variant(v, VTYPE[typ]), StatusCode=None)
 

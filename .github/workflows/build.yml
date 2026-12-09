@@ -98,7 +98,7 @@ jobs:
           Copy-Item LICENSE "$dst/LICENSE.txt"
           Copy-Item NOTICE.md "$dst/NOTICE.md"
           Copy-Item CODE_SIGNING_POLICY.md "$dst/CODE_SIGNING_POLICY.md"
-          Copy-Item winapp/README.txt "$dst/README.txt"
+          ((Get-Content winapp/README.txt -Raw) -replace '^Plant Builder 2D for Windows', "Plant Builder 2D for Windows  v$v") | Set-Content "$dst/README.txt" -Encoding utf8 -NoNewline
           Get-ChildItem $dst | Format-Table Name, Length
 
       - name: Upload unsigned build

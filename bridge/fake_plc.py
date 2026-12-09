@@ -17,8 +17,9 @@ import pathlib
 from asyncua import Server, ua
 
 HERE = pathlib.Path(__file__).resolve().parent
-VT = {"Int": ua.VariantType.Int16, "Bool": ua.VariantType.Boolean, "Real": ua.VariantType.Float, "DInt": ua.VariantType.Int32}
-DEFAULT = {"Int": 0, "Bool": False, "Real": 0.0, "DInt": 0}
+VT = {"Int": ua.VariantType.Int16, "Bool": ua.VariantType.Boolean, "Real": ua.VariantType.Float, "DInt": ua.VariantType.Int32,
+      "Word": ua.VariantType.UInt16, "DWord": ua.VariantType.UInt32}
+DEFAULT = {"Int": 0, "Bool": False, "Real": 0.0, "DInt": 0, "Word": 0, "DWord": 0}
 PROG = {"filler": ("Fill", "Full"), "doser": ("Dose", "Full"), "palletizer": ("Load", "Full"), "wrapper": ("Wrap", "Done"), "labeler": ("Lab", "Done")}
 
 
@@ -185,7 +186,7 @@ async def main():
             q = logic.step(v, dt)
             for n, val in q.items():
                 if n in outs and sent.get(n) != val:
-                    await nodes[n].write_value(ua.Variant(bool(val) if types[n] == "Bool" else int(val), VT[types[n]]))
+                    await nodes[n].write_value(ua.Variant(bool(val) if types[n] == "Bool" else float(val) if types[n] == "Real" else int(val), VT[types[n]]))
                     sent[n] = val
             k += 1
             if k % 100 == 0:

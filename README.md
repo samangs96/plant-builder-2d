@@ -142,7 +142,8 @@ The release builds are made by [GitHub Actions](.github/workflows/build.yml) fro
 - Builds are not signed yet (see above).
 - WinCC exports have been tested with TIA Portal V21; older versions may need small changes.
 - In the TwinCAT visualization, the HMI buttons take TwinCAT's own button style (dark blue).
-- Windows only. The page in `web/` also opens in a browser, but without PLC connections.
+- Windows only. `python build.py` also makes `web/index.html`, which opens in a browser, but
+  without PLC connections.
 - Machines from parts are drawn from the side. On the HMI, a cut pipe piece still shows as a whole
   pipe, and the HMI shows the machine's parts at their end positions, not in between.
 

@@ -13,7 +13,7 @@ compatible with the GPL v3.
 | ads-client, by Jussi Isotalo | 2.2.0 | MIT | Beckhoff ADS driver | https://github.com/jisotalo/ads-client |
 | node-opcua-client and its node-opcua-* packages, by Etienne Rossignon and contributors | 2.191.0 | MIT | OPC UA driver | https://github.com/node-opcua/node-opcua |
 
-The npm packages above pull in further small packages. At the time of v0.5.10 their licenses are
+The npm packages above pull in further small packages. At the time of writing their licenses are
 MIT (most of them), ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, 0BSD and The Unlicense. The full
 list with versions is in `winapp/package-lock.json`; each package's license text is in its folder
 under `resources/app/node_modules/` in the release zip.

@@ -1,4 +1,4 @@
-Plant Builder 2D for Windows  v0.5.10
+Plant Builder 2D for Windows
 ====================================
 
 Start PlantBuilder2D.exe. No installation. The app is not signed, so Windows SmartScreen may
