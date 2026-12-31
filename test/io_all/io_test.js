@@ -280,7 +280,7 @@ class Agent {
               const dur = el.dur || d.dur;
               const dn = await waitI(id + '_' + d.done, (v) => v === true, simMs(dur * 1.5 + 0.5));
               const pp = await prod(pid);
-              const want = { fill: 3, dose: 3, load: 3, wrap: 4, label: 5 }[d.op];
+              const want = { fill: 3, dose: 3, load: 3, wrap: 4, close: 4, label: 5 }[d.op];
               rec(id, `${d.cmd} = 1: works the product, ${d.done} = 1, stage ${want}`, dn.ok && pp && pp.st === want, `${d.done} ${dn.v} stage ${pp && pp.st}`);
               if (T === 'filler' && el.tank) { /* the tank feeds the filler */ }
             }

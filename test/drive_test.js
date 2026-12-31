@@ -94,5 +94,16 @@ const I = (sim, t) => sim.I[t];
   ok(Math.abs((p.x - x0) / 2 - 40) < 2, 'belt at 50 %: ' + ((p.x - x0) / 2).toFixed(1) + ' px/s');
   ok(Math.abs(sim.I.CV1_SpdAct - 13824) < 50, 'SpdAct of the belt');
 }
+{ // no element type may have two signals with the same name (an output and an input both called Count, say)
+  for (const t of Object.keys(PB.CAT)) {
+    const el = Object.assign({ id: 'X1', type: t, x: 0, y: 0 }, JSON.parse(JSON.stringify(PB.CAT[t].def || {})));
+    for (const v of [{}, { drive: 'dol', rev: true }, { drv: 'vfd', enc: true }, { mon: true, enc: true }]) {
+      let names; try { names = PB.sigs(Object.assign({}, el, v)).map((s) => s.n); } catch (e) { continue; }
+      const dup = names.filter((n, i) => names.indexOf(n) !== i);
+      if (dup.length) ok(false, `${t}: duplicate signal ${dup.join(',')}`);
+    }
+  }
+  ok(true, 'no duplicate signal names in any element type');
+}
 console.log(fail ? `${fail} drive check(s) FAILED` : 'all drive checks passed');
 process.exit(fail ? 1 : 0);

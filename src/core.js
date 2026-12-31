@@ -221,7 +221,7 @@ function sigsAll(el) {
       q(d.cmd, d.kind === 'press' ? 'Ram down' : 'Start ' + d.op);
       i('Present', 'Product at station');
       if (d.kind === 'press') { i('Up', 'Ram up limit'); i('Dn', 'Ram down limit'); } else i(d.done, d.op + ' finished');
-      if (t === 'tabcount') i('Count', `Tablets counted into the product at the station (target ${el.tabs || 30})`, 'Int');
+      if (t === 'tabcount') i('Tabs', `Tablets counted into the product at the station (target ${el.tabs || 30})`, 'Int');
       if (t === 'sealer') i('Temp', `Sealing jaw temperature in °C (set ${el.temp || 180} °C, seals only above ${Math.round((el.temp || 180) * 0.9)} °C)`, 'Int');
       if (t === 'printer') i('Serial', 'Serial number printed on the last product (track and trace)', 'DInt');
     }
@@ -976,7 +976,7 @@ class Sim {
     }
     if (s.n === 'Enc') { const n = Math.floor(e.enc || 0) % 4294967296; return n >= 2147483648 ? n - 4294967296 : n; }
     if (s.n === 'Cnt') return e.n || 0;
-    if (el.type === 'tabcount' && s.n === 'Count') return e.cnt || 0;
+    if (el.type === 'tabcount' && s.n === 'Tabs') return e.cnt || 0;
     if (el.type === 'sealer' && s.n === 'Temp') return Math.round(e.temp == null ? 25 : e.temp);
     if (el.type === 'printer' && s.n === 'Serial') return e.ser == null ? 0 : e.ser;
     if (el.type === 'asm') return root.PBASM ? root.PBASM.readI(this, el, e, s) : false;

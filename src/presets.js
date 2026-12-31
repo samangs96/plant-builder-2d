@@ -301,7 +301,7 @@ P.pharma = {
     { id: 'PR3', type: 'printer', x: 530, y: 680, dur: 0.4, stopper: true, start: 1 },
     { id: 'EX3', type: 'sink', x: 700, y: 680, cnt: true },
     { id: 'D1', type: 'display', x: 900, y: 470, label: 'LAST SERIAL', src: 'PR1_Serial', vt: 'DInt', style: 'digits', x0: 0, x1: 1, y0: 0, y1: 1, dec: 0, unit: '', lo: '', hi: '' },
-    { id: 'D2', type: 'display', x: 1050, y: 470, label: 'TABLETS', src: 'TC1_Count', style: 'digits', x0: 0, x1: 1, y0: 0, y1: 1, dec: 0, unit: 'pcs', lo: '', hi: '' },
+    { id: 'D2', type: 'display', x: 1050, y: 470, label: 'TABLETS', src: 'TC1_Tabs', style: 'digits', x0: 0, x1: 1, y0: 0, y1: 1, dec: 0, unit: 'pcs', lo: '', hi: '' },
     { id: 'D3', type: 'display', x: 1200, y: 470, label: 'SEAL TEMP', src: 'SE1_Temp', style: 'gauge', x0: 0, x1: 250, y0: 0, y1: 250, dec: 0, unit: '°C', lo: '160', hi: '' },
     { id: 'OP1', type: 'panel', x: 1000, y: 650 },
     { id: 'LT1', type: 'light', x: 1150, y: 650 },
