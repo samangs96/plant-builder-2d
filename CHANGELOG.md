@@ -22,6 +22,14 @@
   minutes left), PID tuning by a step test on a copy of the plant, PLC test with a report, electrical
   estimates. New element "AI maintenance agent" sends Health, Warn, Alarm, RUL to the PLC.
   Optional cloud assistant with the user's own API key (Windows app); without a key nothing leaves the PC.
+- AI agent element for any device, not only motors: stations, own machines, valves and robots (learns how
+  long each action takes from command to feedback, warns when it gets slower, estimates the minutes until it
+  takes twice as long, alarms when the feedback does not come), pumps (no feedback, dry running, suction tank
+  empty soon), servo axes (move time, faults), conveyors (blocked time), tanks (minutes until full or empty)
+  and sensors (products pass but the signal does not change). The same five signals to the PLC: Health,
+  Warn, Alarm, RUL, Learned. New "Fault to practice" for stations, machines, valves and robots: slower each
+  cycle, or stuck after 8 cycles. Reviewed by Codex (Roundtable).
+- Motor health is 100 % in the normal range (it showed about 65 % for a healthy motor).
 - Example SCL: axis sequence that holds commands until the axis answers, maintenance warning, VFD speeds.
 - HMI: product cells fit the picture (carton flaps were cut off).
 - HMI: tanks show their level as a live number in % and (TIA Portal, TwinCAT, CODESYS screens) a liquid

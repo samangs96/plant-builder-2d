@@ -138,7 +138,7 @@ const CAT = {
   tx:     { name: 'Transmitter', pre: 'TT', kind: 'free', def: { meas: 'temp', target: '', fmt: 's7', range: 0 } },
   fan:    { name: 'Fan', pre: 'FAN', kind: 'free', def: { size: 1 } },
   drive:  { name: 'Motor with drive', pre: 'MOT', kind: 'free', def: { label: 'Motor', drive: 'vfd', ctl: 'vf', rev: false, rpm: 1450, amps: 7.5, ramp: 2, load: 60, tool: 'fan', mon: true, enc: false, ppr: 1024, wear: 'none', dsp: 75, trq0: 50, brake: false } },
-  ai:     { name: 'AI maintenance agent', pre: 'AI', kind: 'free', def: { label: 'AI agent', target: '', learn: 60 } },
+  ai:     { name: 'AI agent', pre: 'AI', kind: 'free', def: { label: 'AI agent', target: '', learn: 60 } },
   axis:   { name: 'Servo axis', pre: 'AX', kind: 'free', rot: 1, def: { a: 0, label: 'Axis', len: 400, vmax: 250, acc: 1000, jog: true, enc: false, ppmm: 100, fault: 'none' } },
   light:  { name: 'Stack light', pre: 'LT', kind: 'free', def: {} },
   panel:  { name: 'Operator panel', pre: 'OP', kind: 'free', def: {} },
@@ -556,7 +556,7 @@ class Sim {
       e.cmd = !!Q[st.id + '_' + d.cmd];
       e.stop = d.kind !== 'push' && stopOn(st) && !!Q[st.id + '_Stop'];
       if (d.mach) this.machineMove(st, d, e, dt);
-      else if (d.kind !== 'prog') { const r = dt / Math.max(0.05, st.dur || d.dur); e.pos = clamp(e.pos + (e.cmd ? r : -r), 0, 1); }
+      else if (d.kind !== 'prog') { const r = dt / (Math.max(0.05, st.dur || d.dur) * this.wearK(st)), p0 = e.pos; e.pos = clamp(e.pos + (e.cmd ? r : -r), 0, 1); if (p0 < 0.97 && e.pos >= 0.97) this.wearDone(st); }
       else if (e.cmd) e.ang += 360 * dt;
       if (st.type === 'wrapper' && e.cmd) e.fx = 38 * Math.sin(this.t * 4);
     }
@@ -618,14 +618,15 @@ class Sim {
       if (d.kind === 'prog') {
         if (e.cmd && p && needs(p, d.op)) {
           if (OPS[d.op][1] === 3) {
-            let r = dt / Math.max(0.1, st.dur || d.dur);
+            let r = dt / (Math.max(0.1, st.dur || d.dur) * this.wearK(st));
             if (st.type === 'filler' && st.tank && this.tankFrac(st.tank) != null) {
               const tk = es[st.tank], want = r * (st.vol || 1); if (tk.vol < want) r = tk.vol / (st.vol || 1); tk.vol = Math.max(0, tk.vol - r * (st.vol || 1));
             }
-            p.fill = Math.min(1, p.fill + r); p.st = Math.min(3, Math.floor(p.fill * 3 + 1e-9));
+            const f0 = p.fill; p.fill = Math.min(1, p.fill + r); p.st = Math.min(3, Math.floor(p.fill * 3 + 1e-9));
+            if (f0 < 1 && p.fill >= 1) this.wearDone(st);
           } else if (st.type !== 'sealer' || e.temp >= (st.temp || 180) * 0.9) {
-            p.prog += dt / Math.max(0.1, st.dur || d.dur);
-            if (p.prog >= 1) { p.st = OPS[d.op][1]; p.prog = 0; if (st.type === 'printer') { e.ser = (e.ser == null ? (st.start == null ? 1000 : +st.start) - 1 : e.ser) + 1; p.ser = e.ser; } }
+            p.prog += dt / (Math.max(0.1, st.dur || d.dur) * this.wearK(st));
+            if (p.prog >= 1) { p.st = OPS[d.op][1]; p.prog = 0; this.wearDone(st); if (st.type === 'printer') { e.ser = (e.ser == null ? (st.start == null ? 1000 : +st.start) - 1 : e.ser) + 1; p.ser = e.ser; } }
           }
         }
         if (st.type === 'tabcount') e.cnt = p ? Math.round(clamp(p.fill || (p.st >= 3 ? 1 : 0), 0, 1) * (st.tabs || 30)) : 0;
@@ -659,8 +660,9 @@ class Sim {
     };
     for (const v of this.valves) {
       const e = es[v.id];
-      if (v.ctl === 'analog') { const r = dt / 3, tg = clamp((+Q[v.id + '_Set'] || 0) / RAW, 0, 1); e.pos += clamp(tg - e.pos, -r, r); } /* control valve: 3 s full stroke */
-      else { const r = dt / 1.5; e.pos = clamp(e.pos + (Q[v.id + '_Open'] ? r : -r), 0, 1); }
+      const vk = this.wearK(v), vp0 = e.pos;
+      if (v.ctl === 'analog') { const r = dt / (3 * vk), tg = clamp((+Q[v.id + '_Set'] || 0) / RAW, 0, 1); e.pos += clamp(tg - e.pos, -r, r); if (Math.abs(tg - vp0) > 0.02 && Math.abs(tg - e.pos) <= 0.02) this.wearDone(v); } /* control valve: 3 s full stroke */
+      else { const r = dt / (1.5 * vk); e.pos = clamp(e.pos + (Q[v.id + '_Open'] ? r : -r), 0, 1); if ((vp0 < 0.98 && e.pos >= 0.98) || (vp0 > 0.02 && e.pos <= 0.02)) this.wearDone(v); }
       e.q = e.pos > 0 ? move(v.from, v.to, (v.rate || 0) * e.pos * dt) / dt : 0; e.off += e.q > 0 ? 40 * dt : 0;
     }
     for (const pm of this.pumps) {
@@ -692,7 +694,7 @@ class Sim {
   machineMove(m, d, e, dt) {
     const Q = this.Q;
     if (LIN(m)) {
-      const r = dt / Math.max(0.05, m.time || 0.6), ex = !!Q[m.id + '_Ext'];
+      const r = dt / (Math.max(0.05, m.time || 0.6) * this.wearK(m)), ex = !!Q[m.id + '_Ext'];
       let dir = ex ? 1 : -1;
       if (m.drive === 'double') { const rt = !!Q[m.id + '_Ret']; dir = ex && !rt ? 1 : rt && !ex ? -1 : 0; }
       e.pos = clamp(e.pos + dir * r, 0, 1); e.cmd = ex;
@@ -849,7 +851,7 @@ class Sim {
   }
   /* what a machine does to the product in front of it */
   machineWork(m, d, e, p, a, L, dt) {
-    const eff = m.effect || 'none', pt = Math.max(0.1, m.ptime || 2);
+    const eff = m.effect || 'none', pt = Math.max(0.1, m.ptime || 2) * this.wearK(m), d0 = e.done;
     if (eff === 'reject') {
       if (e.pos > 0.45 && p) {
         const sg = m.side === 'L' ? 1 : -1, h = (a.h + sg * 90) * D2R, dd = a.bw / 2 + PRODUCTS[p.t].w / 2 + 26;
@@ -870,6 +872,16 @@ class Sim {
     /* a fill machine is done when its tool is down (or it has run a moment) and the product is full */
     /* every other machine is done once it has worked on this product (end of stroke, or its work time) */
     e.done = eff === 'fill' ? at && (!op || doneFor(p, op)) && e.wt >= (LIN(m) ? 0 : 0.3) : e.wt >= (LIN(m) ? 0.05 : pt);
+    if (e.done && !d0) this.wearDone(m);
+  }
+  /* practice wear of a machine, station, valve or robot: 'slow' = after 10 good cycles each one 5 % slower (up to 4 x),
+     'stuck' = it stops finishing after 8 cycles. The AI device agent should notice both. */
+  wearK(el) { const e = this.es[el.id]; return el.wear && el.wear !== 'none' && e ? (e.wk || 1) : 1; }
+  wearDone(el) {
+    const e = this.es[el.id]; if (!e || !el.wear || el.wear === 'none') return;
+    e.wn = (e.wn || 0) + 1;
+    if (el.wear === 'slow' && e.wn > 10) e.wk = Math.min(4, (e.wk || 1) * 1.05);   /* runs normally for 10 cycles first */
+    else if (el.wear === 'stuck' && e.wn >= 8) e.wk = 1e6;
   }
   /* is there anything for this machine to do on this product (built-in logic) */
   /* built-in logic: a machine works every product that arrives (a reject machine only the bad ones);
@@ -1000,14 +1012,14 @@ class Sim {
     if (!e.cyc && start && !e.done) { e.cyc = true; e.u = 0; }
     if (!start && e.done) e.done = false;
     if (e.cyc) {
-      let nu = e.u + dt / Math.max(0.4, rb.dur || 2.4);
+      let nu = e.u + dt / (Math.max(0.4, rb.dur || 2.4) * this.wearK(rb));
       if (e.u < 0.4 && nu >= 0.4) {
         if (rb.mode === 'assemble') e.carry = { part: true };
         else if (pk) { from.prods.splice(from.prods.indexOf(pk), 1); pk.mode = 'robot'; pk.lane = null; e.carry = pk; }
       }
       if (e.u < 0.85 && nu >= 0.85 && !this.robotPlace(rb, e, to, a, tg, gone)) nu = 0.8499;
       e.u = Math.min(1, nu);
-      if (e.u >= 1) { e.u = 0; e.cyc = false; e.done = true; }
+      if (e.u >= 1) { e.u = 0; e.cyc = false; e.done = true; this.wearDone(rb); }
     }
     Object.assign(e, robotPose(rb, a, e.u, e.cyc));
     e.grip = !!e.carry;
@@ -1243,7 +1255,7 @@ class Sim {
     if (t === 'tx') { const a = this.att[el.id]; return { v: a ? this.txValue(el) : null, unit: txUnit(el, a && a.tgt), tgt: a ? a.tgt : null }; }
     if (t === 'fan') return { ang: e.ang };
     if (t === 'drive') return { ang: e.ang || 0, run: Math.abs(e.spd || 0) > 0.02, flt: !!e.code, rpm: Math.abs(e.spd || 0) * (el.rpm || 1450), cur: e.cur || 0, temp: e.T == null ? 25 : e.T, vib: e.vib || 0, code: e.code || 0 };
-    if (t === 'ai') { const M = this.ai && this.ai.mon[el.target]; return M ? { health: M.health, warn: M.warn, alarm: M.alarm, learned: M.learned } : { health: null }; }
+    if (t === 'ai') { const M = root.PB.AI && root.PB.AI.modelOf(this, el); return M ? { health: M.health, warn: M.warn, alarm: M.alarm, learned: M.learned } : { health: null }; }
     if (t === 'axis') return { p: clamp((e.ap || 0) / (el.len || 400), -0.05, 1.05), flt: !!e.code, busy: !!e.mode, homed: !!e.homed, mm: e.ap || 0 };
     if (t === 'light') return { R: !!Q[el.id + '_R'], Y: !!Q[el.id + '_Y'], G: !!Q[el.id + '_G'] };
     if (t === 'panel') return { start: e.start, stopP: e.stopP, estop: e.estop };
@@ -1273,5 +1285,5 @@ function make(scene, type, x, y, extra) {
   return Object.assign({ id: newId(scene, type, pre), type, x: Math.round(x), y: Math.round(y) }, JSON.parse(JSON.stringify(CAT[type].def)), extra || {});
 }
 
-root.PB = { TYPES, NUMT, coerce, anaT, D2R, RAW, MM, clamp, dist, angDiff, PRODUCTS, PTYPES, STAGES, OPS, ST, CAT, SENS, WEIGHT, TX, LAMPC, stDef, opOf, dispVal, txUnit, txRange, anaRaw, sigs, sigsAll, isOff, stopOn, allSignals, lanePath, analyze, Sim, make, newId, applies, needs, robotGeo, robotPose };
+root.PB = { METAL, TYPES, NUMT, coerce, anaT, D2R, RAW, MM, clamp, dist, angDiff, PRODUCTS, PTYPES, STAGES, OPS, ST, CAT, SENS, WEIGHT, TX, LAMPC, stDef, opOf, dispVal, txUnit, txRange, anaRaw, sigs, sigsAll, isOff, stopOn, allSignals, lanePath, analyze, Sim, make, newId, applies, needs, robotGeo, robotPose };
 })(typeof window !== 'undefined' ? window : globalThis);

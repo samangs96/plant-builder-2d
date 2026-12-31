@@ -61,5 +61,39 @@ const run = (sim, s) => { for (let i = 0; i < s * 20; i++) sim.step(1 / 20); };
     if (k === 'bottling') ok(/PASS/.test(PB.AI.report(rep, sim)), 'report text');
   }
 }
+
+{ // device agents: the AI agent element watches stations, robots, valves, pumps, tanks, sensors and conveyors
+  const go = (preset, tid, setup, secs, each) => {
+    const sc = clone(P[preset]); const t = sc.els.find((e) => e.id === tid); if (setup) setup(t, sc);
+    sc.els.push({ id: 'AI9', type: 'ai', x: 50, y: 50, label: 'AI', target: tid, learn: 30 });
+    const sim = new PB.Sim(sc, 5), ag = sc.els.find((e) => e.id === 'AI9'), seen = { warn: null, alarm: null };
+    for (let k = 0; k < secs * 20; k++) { if (each) each(sim, k / 20); sim.step(0.05); const M = PB.AI.modelOf(sim, ag); if (M && M.warn && seen.warn == null) seen.warn = k / 20; if (M && M.alarm && seen.alarm == null) seen.alarm = k / 20; }
+    return { sim, M: PB.AI.modelOf(sim, ag), seen };
+  };
+  ok(['filler', 'valve', 'pump', 'robot', 'axis', 'conv', 'tank', 'pe'].every((t) => PB.AI.canWatch({ type: t, id: 'X' })) && !PB.AI.canWatch({ type: 'text', id: 'X' }), 'an agent can watch stations, valves, pumps, robots, axes, conveyors, tanks and sensors');
+  const ok1 = go('bottling', 'FIL1', null, 200);
+  ok(ok1.M.learned && !ok1.seen.warn && ok1.M.health >= 90, 'healthy filler: learned, no warning, health ' + ok1.M.health + ' %');
+  const st = go('bottling', 'FIL1', (t) => { t.wear = 'stuck'; }, 300);
+  ok(st.seen.alarm != null && /no feedback/.test(st.M.why), `stuck filler: alarm at ${st.seen.alarm} s (${st.M.why})`);
+  const sl = go('robots', 'RB1', (t) => { t.wear = 'slow'; }, 200);
+  ok(sl.seen.warn != null && sl.seen.warn < 120 && (sl.seen.alarm == null || sl.seen.alarm > sl.seen.warn + 30), `robot that gets slower: warning at ${sl.seen.warn} s, long before an alarm (${sl.seen.alarm} s)`);
+  /* a valve driven by hand: open 6 s, closed 6 s; then it wears */
+  const vv = go('tanks', 'XV1', (t) => { t.wear = 'slow'; }, 400, (sim, t) => { sim.mode = 'manual'; sim.Q.XV1_Open = Math.floor(t / 6) % 2 === 0; });
+  ok(vv.M.learned && vv.seen.warn != null, `valve that gets sluggish: learned the opening and closing times, warning at ${vv.seen.warn} s`);
+  const pe = go('bottling', 'PE1', (t) => { t.fault = 'zero'; }, 60);
+  ok(pe.seen.alarm != null && /did not change/.test(pe.M.why), 'photo-eye with a wire break: alarm at ' + pe.seen.alarm + ' s');
+  const pe2 = go('bottling', 'PE1', null, 120);
+  ok(!pe2.seen.warn, 'working photo-eye: no warning');
+  const tk = go('tanks', 'TK1', null, 100);
+  ok(tk.seen.warn != null, 'tank: warns before it runs empty (at ' + tk.seen.warn + ' s)');
+  const ax = go('drives', 'AX1', (t) => { t.fault = 'jam'; }, 40);
+  ok(ax.seen.alarm != null, 'jammed servo axis: alarm at ' + ax.seen.alarm + ' s');
+  const px = go('sensors', 'PX1', null, 150);
+  ok(!px.seen.warn, 'inductive sensor with non-metal products passing: no false alarm');
+  const v0 = go('tanks', 'XV1', (t) => { t.wear = 'stuck'; t.wearAt0 = true; }, 60, (sim, t) => { sim.mode = 'manual'; sim.Q.XV1_Open = t > 2; if (t > 2.1) sim.es.XV1.wk = 1e6; });
+  ok(v0.seen.alarm != null && v0.seen.alarm < 30, 'a valve stuck on its very first opening (nothing learned yet): alarm at ' + v0.seen.alarm + ' s');
+  ok(PB.sigs({ type: 'ai', id: 'AI9' }).map((x) => x.n).join(',') === 'Health,Warn,Alarm,RUL,Learned', 'the same five signals for every device');
+  ok(st.sim.I.AI9_Alarm === true && st.sim.I.AI9_Health <= 15, 'the PLC gets Alarm and a low Health: ' + st.sim.I.AI9_Health);
+}
 console.log(fail ? `${fail} AI check(s) FAILED` : 'all AI checks passed');
 process.exit(fail ? 1 : 0);

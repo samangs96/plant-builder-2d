@@ -30,7 +30,7 @@ function slope(pts, key) {
   const d = n * sxx - sx * sx; return d ? (n * sxy - sx * sy) / d : 0;
 }
 function observe(sim, dt) {
-  const A = sim.ai || (sim.ai = { mon: {}, diag: {}, test: null, t: 0 });
+  const A = sim.ai || (sim.ai = { mon: {}, dev: {}, diag: {}, test: null, t: 0 }); if (!A.dev) A.dev = {};
   A.t += dt;
   for (const d of sim.drives || []) {
     if (d.mon === false) continue;
@@ -80,16 +80,178 @@ function observe(sim, dt) {
     M.why = why.join('; ');
   }
   diagTimers(sim, A, dt);
+  devObserve(sim, A, dt);
   if (A.test) A.test.tick(sim, dt);
+}
+
+/* ---------- device agents: an "AI agent" element can watch any machine, station, valve, pump, robot, servo axis,
+   conveyor, tank or sensor, not only a motor. Each kind has its own simple, explainable model:
+   - cycle devices (stations, own machines, valves, robots): learns how long each action takes (command to its
+     feedback), warns when it gets slower, estimates the minutes until it takes twice as long, alarms when the
+     feedback does not come at all;
+   - servo axis: move time against the ideal trapezoid, and its fault codes;
+   - pump: no running feedback, dry running, minutes until its suction tank is empty;
+   - conveyor: share of the running time it is blocked (products do not move);
+   - tank: minutes until full or empty from the level trend;
+   - sensor: products pass it but its signal does not change (stuck sensor or wire break).
+   Signals to the PLC are the same for all: Health (%), Warn, Alarm, RUL (minutes), Learned. */
+function watchKind(el) {
+  if (!el) return '';
+  if (el.type === 'drive') return 'motor';
+  if (el.type === 'axis') return 'axis';
+  if (el.type === 'tank') return 'tank';
+  if (el.type === 'pump') return 'pump';
+  if (PB.CAT[el.type] && PB.CAT[el.type].kind === 'lane') return 'lane';
+  if ({ pe: 1, prox: 1, dist: 1, vision: 1, scale: 1, metal: 1 }[el.type]) return 'sensor';
+  if (el.type === 'valve' || el.type === 'robot' || PB.stDef(el)) return 'cycle';
+  return '';
+}
+const canWatch = (el) => !!watchKind(el);
+/* the actions of a cycle device: when it works (command given, feedback not there yet) and when it is done */
+function actionsOf(el) {
+  const id = el.id, q = (Q, n) => !!Q[id + '_' + n], i = (I, n) => !!I[id + '_' + n];
+  if (el.type === 'valve') {
+    if (el.ctl === 'analog') return [{ n: 'stroke', work: (Q, I) => Math.abs((+Q[id + '_Set'] || 0) - (+I[id + '_Pos'] || 0)) > 1382, done: (Q, I) => Math.abs((+Q[id + '_Set'] || 0) - (+I[id + '_Pos'] || 0)) <= 553, norm: true }];
+    return [{ n: 'opening', work: (Q, I) => q(Q, 'Open') && !i(I, 'ZSO'), done: (Q, I) => i(I, 'ZSO') }, { n: 'closing', work: (Q, I) => !q(Q, 'Open') && !i(I, 'ZSC'), done: (Q, I) => i(I, 'ZSC') }];
+  }
+  if (el.type === 'robot') return [{ n: 'cycle', work: (Q, I) => (q(Q, 'Start') || i(I, 'Busy')) && !i(I, 'Done'), done: (Q, I) => i(I, 'Done') }];
+  const d = PB.stDef(el); if (!d) return [];
+  if (d.kind === 'push') { const ext = d.ext || 'Ext'; return [{ n: 'stroke', work: (Q, I) => q(Q, d.cmd) && !i(I, ext), done: (Q, I) => i(I, ext) }]; }
+  if (d.kind === 'press') { const dn = d.dn || 'Dn'; return [{ n: 'stroke', work: (Q, I) => q(Q, d.cmd) && !i(I, dn), done: (Q, I) => i(I, dn) }]; }
+  const dn = d.done || 'Done';
+  return [{ n: d.op || 'work', work: (Q, I) => q(Q, d.cmd) && i(I, 'Present') && !i(I, dn), done: (Q, I) => i(I, dn) }];
+}
+function newDev(kind) { return { kind, t: 0, acc: 0, health: 100, warn: false, alarm: false, rul: 32767, why: '', learned: false, act: {}, hist: [], tl: 0, blk: 0, run: 0, last: null }; }
+const st0 = () => ({ n: 0, m: 0, s: 0 });
+function devStep(sim, ag, tgt, M, dt) {
+  const Q = sim.Q, I = sim.I, learnFor = ag.learn || 60, why = [];
+  M.t += dt;
+  let risk = 0, alarm = false, hard = false, warn = false, rul = 32767, rulWarn = 30;
+  if (M.kind === 'cycle') {
+    const acts = actionsOf(tgt);
+    for (const a of acts) {
+      const S = M.act[a.n] || (M.act[a.n] = { st: st0(), on: false, t: 0, dist: 1, r: [], last: 0 });
+      const w = a.work(Q, I), dn = a.done(Q, I);
+      if (!S.on && w) { S.on = true; S.t = 0; S.dist = a.norm ? Math.max(0.05, Math.abs((+Q[tgt.id + '_Set'] || 0) - (+I[tgt.id + '_Pos'] || 0)) / PB.RAW) : 1; }
+      else if (S.on) {
+        S.t += dt;
+        if (dn) {
+          const dur = S.t / S.dist; S.on = false; S.last = dur; S.stuck = false;
+          if (!M.learned) add(S.st, dur);
+          else { S.r.push({ t: M.t, r: dur / Math.max(1e-3, S.st.m) }); if (S.r.length > 20) S.r.shift(); }
+        } else if (!w && !a.norm) S.on = false;   /* the command went away before the feedback: not a cycle (a control valve keeps moving to its set point) */
+      }
+      /* before anything is learned: an action that never gets its feedback within 20 s is an alarm too */
+      if (S.on && (!M.learned || S.st.n < 2) && S.t > 20) S.stuck = true;
+      if (S.stuck && (!M.learned || S.st.n < 2)) { hard = true; why.push(`${a.n}: no feedback after ${fx(S.t, 1)} s`); risk = 1; }
+      if (!M.learned || S.st.n < 2) continue;
+      const m = S.st.m, sdv = Math.max(sd(S.st), 0.03 * m, 0.02), lastR = S.r.length ? S.r[S.r.length - 1].r : 1;
+      if (S.on && S.t / S.dist > 3 * m + 1) { S.stuck = true; S.st_t = S.t; }
+      /* latched until the next good cycle: a stuck device stays an alarm even when the program stops commanding it */
+      if (S.stuck) { hard = true; why.push(`${a.n}: no feedback after ${fx(S.on ? S.t : S.st_t, 1)} s (normal ${fx(m * S.dist, 1)} s)`); risk = Math.max(risk, 1); }
+      else if (S.on) risk = Math.max(risk, (S.t / S.dist / m - 1.5) / 1.5);   /* a running cycle counts only when clearly late */
+      if (S.r.length) {
+        risk = Math.max(risk, (lastR - 1) / 1);
+        if (lastR > 1.3 && S.last > m + 4 * sdv) { warn = true; why.push(`${a.n} ${fx(S.last, 2)} s, normal ${fx(m, 2)} s (${Math.round((lastR - 1) * 100)} % slower)`); }
+        if (lastR >= 2) rul = 0;
+        /* a trend needs at least 8 cycles over half a minute */
+        else if (S.r.length >= 8 && S.r[S.r.length - 1].t - S.r[0].t >= 30) {
+          const sl = slope(S.r.map((x) => ({ t: x.t, v: x.r })), 'v') * 60;   /* ratio per minute */
+          if (sl > 0.002) { const left = Math.round((2 - lastR) / sl); rul = Math.min(rul, left); if (left < 30) why.push(`${a.n} gets slower: twice the normal time ${left < 1 ? 'within a minute' : `in about ${left} min`}`); }
+        }
+      }
+    }
+    M.learned = M.learned || (M.t >= learnFor && acts.every((a) => M.act[a.n] && M.act[a.n].st.n >= 2));
+  } else if (M.kind === 'axis') {
+    const e = sim.es[tgt.id], S = M.act.move || (M.act.move = { st: st0(), on: false, t: 0, ideal: 1, r: [], last: 0 });
+    const busy = !!I[tgt.id + '_Busy'];
+    if (!S.on && busy && e.mode === 'move') {
+      const vs = Math.min(+Q[tgt.id + '_VelSet'] || tgt.vmax || 250, tgt.vmax || 250), acc = tgt.acc || 1000, dist = Math.abs(((+Q[tgt.id + '_PosSet'] || 0) / 100) - (e.ap || 0));
+      S.ideal = dist > vs * vs / acc ? dist / vs + vs / acc : 2 * Math.sqrt(dist / acc); S.on = e.mode === 'move' && dist > 0.5; S.t = 0;
+    } else if (S.on) { S.t += dt; if (!busy) { S.on = false; if (I[tgt.id + '_InPos']) { const r = S.t / Math.max(0.05, S.ideal); S.last = r; if (!M.learned) add(S.st, r); else { S.r.push({ t: M.t, r: r / Math.max(1e-3, S.st.m) }); if (S.r.length > 20) S.r.shift(); } } } }
+    if (e.code) { hard = true; why.push(`axis fault ${e.code}`); risk = 1; }
+    if (M.learned && S.r.length) { const lr = S.r[S.r.length - 1].r; risk = Math.max(risk, lr - 1); if (lr > 1.25) { warn = true; why.push(`moves take ${Math.round((lr - 1) * 100)} % longer than normal`); } }
+    if (S.on && S.t > 3 * S.ideal * Math.max(1, S.st.m || 1) + 1) { hard = true; why.push('a move does not reach its position'); risk = 1; }
+    M.learned = M.learned || (M.t >= learnFor && S.st.n >= 2);
+  } else if (M.kind === 'pump') {
+    const fb = !!I[tgt.id + '_FB'], run = !!Q[tgt.id + '_Run'], fr = tgt.from ? sim.tankFrac(tgt.from) : null;
+    M.nofb = run && !fb ? (M.nofb || 0) + dt : 0;
+    rulWarn = 5;
+    if (M.nofb > 2) { hard = true; why.push(`Run is on for ${Math.round(M.nofb)} s, no running feedback`); risk = 1; }
+    if (fb && fr != null && fr < 0.02) { hard = true; rul = 0; why.push(`runs dry: suction tank ${tgt.from} is empty`); risk = 1; }
+    if (fr != null) { M.hist.push({ t: M.t, v: fr }); while (M.hist.length && M.hist[0].t < M.t - 20) M.hist.shift(); const sl = slope(M.hist, 'v') * 60; if (fb && sl < -1e-4 && fr > 0.02) { rul = Math.round((fr - 0.02) / -sl); if (rul < 5) { warn = true; why.push(`suction tank ${tgt.from} empty ${rul < 1 ? 'within a minute' : `in about ${rul} min`}`); } risk = Math.max(risk, clamp(1 - rul / 30, 0, 1) * 0.6); } }
+    M.learned = M.t >= Math.min(learnFor, 10);
+  } else if (M.kind === 'lane') {
+    const L = (sim.lanes || []).find((x) => x.id === tgt.id), D = sim.ai.diag[tgt.id];
+    const run = !!Q[tgt.id + '_Run'];
+    M.hist.push({ t: M.t, dt, run, blk: run && !!(D && D.still > 2) }); while (M.hist.length && M.hist[0].t < M.t - 120) M.hist.shift();
+    let rn = 0, bk = 0; for (const h of M.hist) { if (h.run) rn += h.dt; if (h.blk) bk += h.dt; }
+    const frac = rn > 5 ? bk / rn : 0;
+    risk = frac; if (run && D && D.still > 10) { warn = true; why.push(`runs, but the products have not moved for ${Math.round(D.still)} s`); }
+    if (run && D && D.still > 30) { hard = true; risk = 1; }
+    if (frac > 0.3) { warn = true; why.push(`blocked ${Math.round(frac * 100)} % of the running time in the last 2 min`); }
+    if (!L) why.push('not a conveyor of this plant');
+    M.learned = M.t >= Math.min(learnFor, 10);
+  } else if (M.kind === 'tank') {
+    const fr = sim.tankFrac(tgt.id) || 0; rulWarn = 5;
+    M.hist.push({ t: M.t, v: fr }); while (M.hist.length && M.hist[0].t < M.t - 20) M.hist.shift();
+    const sl = slope(M.hist, 'v') * 60;
+    if (sl > 1e-3 && fr < 0.99) rul = Math.round((0.99 - fr) / sl); else if (sl < -1e-3 && fr > 0.01) rul = Math.round((fr - 0.01) / -sl);
+    if (fr >= 0.99 || fr <= 0.01) { hard = true; rul = 0; why.push(fr >= 0.99 ? 'full: it can overflow' : 'empty'); }
+    else if (fr > 0.97 || fr < 0.03) { warn = true; why.push(`level ${Math.round(fr * 100)} %`); }
+    if (rul < 5) { warn = true; why.push(`${sl > 0 ? 'full' : 'empty'} ${rul < 1 ? 'within a minute' : `in about ${rul} min`}`); }
+    /* a full or empty tank is a process state, not wear: Health stays 100 %, Warn, Alarm and RUL tell the state */
+    M.learned = M.t >= Math.min(learnFor, 20);
+  } else if (M.kind === 'sensor') {
+    const a = sim.att[tgt.id], L = a && a.lane, mine = (sim.sig || []).filter((x) => x.el === tgt && x.d === 'I');
+    const sig = mine.find((x) => x.n === 'Out') || mine.find((x) => x.n === 'Ready') || mine[0], v = sig ? sim.I[sig.tag] : null;
+    /* only products this sensor should see count: an inductive sensor sees metal, a metal detector only contaminated products */
+    const expect = (pr) => tgt.type === 'prox' ? tgt.sense === 'capacitive' || PB.METAL(pr) : tgt.type === 'metal' ? !!pr.bad
+      : tgt.type === 'dist' && tgt.out !== 'analog' ? (PB.PRODUCTS[pr.t] ? PB.PRODUCTS[pr.t].h * PB.MM : 0) > (tgt.mount || 400) - (tgt.sp || 300)
+      : !(tgt.type === 'vision' && tgt.trig === 'ext');
+    if (M.last !== null && v !== M.last) { M.pass = 0; M.chg = (M.chg || 0) + 1; }
+    M.last = v;
+    if (L) {
+      const pos = {}; for (const pr of L.prods) pos[pr.id] = pr.s;
+      if (M.pos) for (const pr of L.prods) { const o = M.pos[pr.id]; if (o != null && ((o < a.s && pr.s >= a.s) || (o > a.s && pr.s <= a.s)) && expect(pr)) M.pass = (M.pass || 0) + 1; }
+      M.pos = pos;
+    }
+    if ((M.pass || 0) >= 3) { hard = true; risk = 1; why.push(`${M.pass} products passed, but ${sig ? sig.tag : 'its signal'} did not change (stuck sensor or wire break)`); }
+    else if ((M.pass || 0) >= 2) { warn = true; risk = 0.6; why.push(`2 products passed without a change of ${sig ? sig.tag : 'its signal'}`); }
+    M.learned = M.t >= Math.min(learnFor, 5);
+  }
+  /* while learning only hard findings count (faults, missing feedback); slower-than-normal needs the learned normal */
+  if (!M.learned) { warn = false; if (!hard) risk = 0; if (rulWarn > 5) rul = 32767; }
+  alarm = alarm || hard;
+  M.alarm = alarm; M.warn = warn || alarm || rul < rulWarn; M.rul = rul;
+  M.health = Math.round(100 * (1 - clamp(risk, 0, 1))); if (alarm) M.health = Math.min(M.health, 15);
+  M.why = why.join('; ');
+}
+function devObserve(sim, A, dt) {
+  for (const ag of sim.scene.els) {
+    if (ag.type !== 'ai' || !ag.target) continue;
+    const tgt = sim.scene.els.find((e) => e.id === ag.target), kind = watchKind(tgt);
+    if (!kind || kind === 'motor') continue;
+    const M = A.dev[ag.id] && A.dev[ag.id].kind === kind && A.dev[ag.id].tid === tgt.id ? A.dev[ag.id] : (A.dev[ag.id] = Object.assign(newDev(kind), { tid: tgt.id }));
+    devStep(sim, ag, tgt, M, dt);
+  }
+}
+/* the model an AI agent element reports: the motor model, or its own device model */
+function modelOf(sim, ag) {
+  if (!sim.ai || !ag) return null;
+  const tgt = sim.scene.els.find((e) => e.id === ag.target);
+  if (tgt && tgt.type === 'drive') { const M = sim.ai.mon[tgt.id]; return M ? Object.assign({ kind: 'motor' }, M) : null; }
+  const M = sim.ai.dev[ag.id];
+  return M && tgt && M.tid === tgt.id && M.kind === watchKind(tgt) ? M : null;
 }
 function aiLearn(sim, id) { for (const el of sim.scene.els) if (el.type === 'ai' && el.target === id) return el.learn || 60; return 60; }
 function readSig(sim, el, n) {
-  const M = sim.ai && sim.ai.mon[el.target];
+  const M = modelOf(sim, el);
   if (!M) return n === 'Health' ? 100 : n === 'RUL' ? 32767 : false;
   switch (n) { case 'Health': return M.health; case 'Warn': return M.warn; case 'Alarm': return M.alarm; case 'RUL': return M.rul; case 'Learned': return M.learned; }
   return false;
 }
-function relearn(sim, id) { if (!sim.ai) return; for (const k of Object.keys(sim.ai.mon)) if (!id || k === id) sim.ai.mon[k] = newModel(); }
+function relearn(sim, id) { if (!sim.ai) return; for (const k of Object.keys(sim.ai.mon)) if (!id || k === id) sim.ai.mon[k] = newModel(); for (const k of Object.keys(sim.ai.dev || {})) if (!id || k === id || sim.ai.dev[k].tid === id) delete sim.ai.dev[k]; }
 
 /* ---------- troubleshooting agent ---------- */
 const DRV_FAULT = {
@@ -334,5 +496,5 @@ const TOOLS = [
   { name: 'electrical', description: 'Motor protection, fuse and cable estimates and I/O module count for the plant.', input_schema: { type: 'object', properties: {} } },
 ];
 
-PB.AI = { observe, readSig, relearn, diagnose, tune, analogSignals, electrical, runTests, report, snapshot, TOOLS, LIM };
+PB.AI = { observe, readSig, relearn, watchKind, canWatch, modelOf, diagnose, tune, analogSignals, electrical, runTests, report, snapshot, TOOLS, LIM };
 })(typeof window !== 'undefined' ? window : globalThis);

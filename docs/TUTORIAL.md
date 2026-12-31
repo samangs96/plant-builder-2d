@@ -203,6 +203,13 @@ example program in the HMI export shows a sequence that holds each command until
 **Tanks in the HMI.** The level is shown as a live number in % and, in TIA Portal, TwinCAT and CODESYS
 screens, as a liquid in 10 steps.
 
+**AI agent for any device.** Put an *AI agent* (Drives and motion) on the plant and choose what it
+*Watches*: a motor, a station, an own machine, a valve, a robot, a pump, a servo axis, a conveyor, a tank or
+a sensor. It learns the normal behaviour (for example how long the filler needs from Fill to Full) and sends
+`Health` (%), `Warn`, `Alarm`, `RUL` (minutes left) and `Learned` to your PLC. To practise, set *Fault to
+practice* on the station: *Wears* (slower each cycle) or *Sticks after 8 cycles*. Your PLC can then plan
+maintenance on Warn and stop the line on Alarm.
+
 **AI tab** (offline): troubleshooting, maintenance warnings with the minutes left, PID tuning by a step
 test on a copy of the plant, a PLC test with a report, and electrical estimates. The *AI maintenance agent*
 element sends Health, Warn, Alarm and RUL to your PLC. A cloud assistant is optional, with your own key.
