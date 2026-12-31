@@ -229,6 +229,40 @@ ipcMain.handle('pb:cds', async (ev, job) => {
   }
   return { ok: true, msg: 'Files ready. Run ' + script + ' in CODESYS (Tools > Scripting > Execute Script File...).' };
 });
+/* Optional cloud assistant. Nothing goes to the internet unless the user saved an API key in the AI tab.
+   The key is kept in the user's profile, encrypted with Windows (safeStorage) when that is available. */
+const keyFile = () => path.join(app.getPath('userData'), 'ai-key.bin');
+ipcMain.handle('pb:ai-key', (ev, set) => {
+  const { safeStorage } = require('electron');
+  try {
+    if (set === undefined) { if (!fs.existsSync(keyFile())) return { has: false }; return { has: true }; }
+    if (!set) { if (fs.existsSync(keyFile())) fs.writeFileSync(keyFile(), ''); return { has: false }; }
+    const enc = safeStorage && safeStorage.isEncryptionAvailable() ? Buffer.concat([Buffer.from('E1'), safeStorage.encryptString(String(set))]) : Buffer.from('P1' + String(set));
+    fs.writeFileSync(keyFile(), enc); return { has: true };
+  } catch (e) { return { has: false, error: String(e.message || e) }; }
+});
+function readKey() {
+  const { safeStorage } = require('electron');
+  if (!fs.existsSync(keyFile())) return '';
+  const b = fs.readFileSync(keyFile()); if (b.length < 3) return '';
+  const tag = b.slice(0, 2).toString();
+  return tag === 'E1' ? safeStorage.decryptString(b.slice(2)) : b.slice(2).toString();
+}
+ipcMain.handle('pb:ai-chat', async (ev, req) => {
+  const key = readKey();
+  if (!key) return { ok: false, error: 'No API key saved (AI tab, Cloud assistant).' };
+  const body = JSON.stringify({ model: req.model || 'claude-sonnet-5-5', max_tokens: req.max_tokens || 1500, system: req.system || '', messages: req.messages || [], tools: req.tools || [] });
+  return await new Promise((resolve) => {
+    const r = require('https').request({ host: 'api.anthropic.com', path: '/v1/messages', method: 'POST', timeout: 90000,
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-length': Buffer.byteLength(body) } }, (res) => {
+      let d = ''; res.setEncoding('utf8'); res.on('data', (c) => { d += c; });
+      res.on('end', () => { try { const j = JSON.parse(d); resolve(res.statusCode === 200 ? { ok: true, msg: j } : { ok: false, error: (j.error && j.error.message) || ('HTTP ' + res.statusCode) }); } catch (e) { resolve({ ok: false, error: 'HTTP ' + res.statusCode }); } });
+    });
+    r.on('error', (e) => resolve({ ok: false, error: String(e.message || e) }));
+    r.on('timeout', () => { r.destroy(); resolve({ ok: false, error: 'timeout' }); });
+    r.write(body); r.end();
+  });
+});
 ipcMain.handle('pb:info', () => ({ version: app.getVersion(), electron: process.versions.electron, out: outDir() }));
 
 app.whenReady().then(() => { menu(); createWindow(); });

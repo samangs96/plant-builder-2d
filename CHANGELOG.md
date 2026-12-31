@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.6.0 (Beta): drives, pharma and food, AI agents
+
+- Motor with drive: on a contactor or a frequency converter (Run, Rev, Reset, Speed, SpdAct, Ready,
+  Running, Fault with a fault code), monitoring values (current, winding temperature, vibration), an
+  encoder on the shaft, and faults to practice (bearing wear, overload, encoder loss).
+- Servo axis: Enable, Home, Start, Jog, PosSet and PosAct in 0.01 mm, VelSet, InPos, Busy and fault codes
+  (target outside the stroke, start without homing, following error when it is blocked).
+- Conveyors and curves can run on a frequency converter (Speed, SpdAct).
+- Pharma and food: tablet counter, heat sealer (seals only with hot jaws), serial printer for track and
+  trace, metal detector / X-ray; new products vial, pill bottle and blister card.
+- New sample plants: Drives, servo and encoder; Pharma packaging; Food tray line.
+- AI tab, offline: troubleshooting, maintenance (learns normal motor behaviour, warns early, estimates the
+  minutes left), PID tuning by a step test on a copy of the plant, PLC test with a report, electrical
+  estimates. New element "AI maintenance agent" sends Health, Warn, Alarm, RUL to the PLC.
+  Optional cloud assistant with the user's own API key (Windows app); without a key nothing leaves the PC.
+- Example SCL: axis sequence that holds commands until the axis answers, maintenance warning, VFD speeds.
+- HMI: product cells fit the picture (carton flaps were cut off).
+- Tests: drive_test.js and ai_test.js in CI; the I/O test checks 32-bit Modbus values.
+
 ## v0.5.11 (Beta) — fixes
 
 - Modbus TCP client: connecting no longer writes 0 to the PLC's inputs for one cycle (it only

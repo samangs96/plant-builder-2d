@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('pbNative', {
   mirror: (m) => ipcRenderer.invoke('pb:mirror', m),
   log: (m) => ipcRenderer.invoke('pb:log', m),
   codesys: (job) => ipcRenderer.invoke('pb:cds', job),
+  aiKey: (set) => ipcRenderer.invoke('pb:ai-key', set),
+  aiChat: (req) => ipcRenderer.invoke('pb:ai-chat', req),
   onMenu: (fn) => ipcRenderer.on('pb:menu', (e, what) => fn(what)),
   onTiaProgress: (fn) => ipcRenderer.on('pb:tia-progress', (e, s) => fn(s)),
 });

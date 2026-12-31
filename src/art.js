@@ -96,6 +96,8 @@ const DY = {
   axcar: (s) => ({ transform: `translate(${f(Math.max(0, Math.min(1, s.p || 0)) * (s.axL || 100))},0)` }),
   axled: (s) => ({ fill: s.flt ? '#ff1744' : s.busy ? '#00e676' : s.homed ? '#ffd600' : '#546e7a' }),
   axpos: (s) => ({ _text: s.mm == null ? '' : fnum(s.mm, 1) + ' mm' }),
+  aihb: (s) => ({ fill: s.alarm ? '#ff1744' : s.warn ? '#ff9100' : s.learned ? '#00e676' : '#9575cd' }),
+  aiht: (s) => ({ _text: s.health == null ? '' : s.learned ? `health ${s.health} %` : 'learning' }),
 };
 function fnum(v, dec) { const d = Math.max(0, Math.min(4, +dec || 0)); return (+v || 0).toFixed(d); }
 /* 0 = normal, 1 = below the low limit, 2 = above the high limit */
@@ -621,6 +623,14 @@ function drive(el, s) {
   const mon = el.mon !== false ? `<text class="dmon" x="-12" y="-28" text-anchor="middle" font-family="Arial, sans-serif" font-size="6.5" fill="#455a64">${txt('dmon', s)}</text>` : '';
   return `<g transform="scale(${f(el.size || 1.5)})">${box + cable + motor + dtool(el, s) + lbl + mon}</g>`;
 }
+/* AI maintenance agent: a small box with the health of the motor it watches */
+function ai(el, s) {
+  return R(-34, -22, 68, 44, '#311b92', 6, S(1.8)) + `<circle cx="-20" cy="-6" r="7" fill="none" stroke="#b388ff" stroke-width="2"/><path d="M-24,-6 h3 l2,-4 l3,8 l2,-4 h3" fill="none" stroke="#b388ff" stroke-width="1.6"/>` +
+    `<text x="6" y="-7" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#fff">AI</text>` +
+    `<rect class="aihb" x="-26" y="6" width="52" height="6" rx="3" ${at('aihb', s)}/>` +
+    `<text class="aiht" x="0" y="19" text-anchor="middle" font-family="Arial, sans-serif" font-size="7" fill="#d1c4e9">${txt('aiht', s)}</text>` +
+    `<text x="0" y="34" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#37474f">${esc(el.label || '')}${el.target ? ' → ' + esc(el.target) : ''}</text>`;
+}
 /* servo axis: servo motor on the left, rail of the axis length, carriage at the actual position */
 function axis(el, s) {
   const L = (el.len || 400) / PB.MM, st = Object.assign({ axL: L }, s);
@@ -701,7 +711,7 @@ function pic(el) {
   for (const l of p.layers) if (l && PIC_HEX.test(l.c) && PIC_HEX.test(l.s) && typeof l.d === 'string' && PIC_D.test(l.d)) s += `<path fill="${l.c}" stroke="${l.s}" stroke-width="${f(Math.min(20, +l.w || 0))}" stroke-linejoin="round" fill-rule="evenodd" d="${l.d}"/>`;
   return `<g transform="translate(${f(-w / 2)},${f(-h / 2)}) scale(${Math.round(k * 10000) / 10000})">${s}</g>`;
 }
-const DRAW = { conv, curve, pe, prox, dist, vision, scale, machine, rig, button, selector, estop, lamp, pot, display, textdisp, alarm, tx, src, sink, filler, doser, capper, labeler, palletizer, wrapper, pusher, tabcount, sealer, printer, metal, robot, fan, drive, axis, light, panel, tank, valve, pump, pipe, text, pic };
+const DRAW = { conv, curve, pe, prox, dist, vision, scale, machine, rig, button, selector, estop, lamp, pot, display, textdisp, alarm, tx, src, sink, filler, doser, capper, labeler, palletizer, wrapper, pusher, tabcount, sealer, printer, metal, robot, fan, drive, axis, ai, light, panel, tank, valve, pump, pipe, text, pic };
 /* which drawing layer: base (under products) or top (over products) */
 const LAYER = { machine: 'top', rig: 'top', src: 'top', sink: 'top', pe: 'top', prox: 'top', dist: 'top', vision: 'top', scale: 'top', filler: 'top', doser: 'top', capper: 'top', labeler: 'top', palletizer: 'top', wrapper: 'top', pusher: 'top', robot: 'top', tabcount: 'top', sealer: 'top', printer: 'top', metal: 'top' };
 

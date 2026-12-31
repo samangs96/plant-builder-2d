@@ -267,6 +267,7 @@ P.drives = {
     { id: 'D4', type: 'display', x: 960, y: 430, label: 'AXIS', src: 'AX1_PosAct', style: 'digits', x0: 0, x1: 100, y0: 0, y1: 1, dec: 1, unit: 'mm', lo: '', hi: '' },
     { id: 'D5', type: 'display', x: 1090, y: 430, label: 'MIXER TEMP', src: 'MOT1_Temp', style: 'gauge', x0: 0, x1: 150, y0: 0, y1: 150, dec: 0, unit: '°C', lo: '', hi: '110' },
     { id: 'AL1', type: 'alarm', x: 1230, y: 430, text: 'Mixer drive fault', src: 'MOT1_Fault' },
+    { id: 'AI1', type: 'ai', x: 1230, y: 560, label: 'AI agent', target: 'MOT1', learn: 60 },
     { id: 'OP1', type: 'panel', x: 1000, y: 630 },
     { id: 'LT1', type: 'light', x: 1150, y: 630 },
   ],

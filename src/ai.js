@@ -1,0 +1,334 @@
+/* Plant Builder 2D: AI agents that work offline on the running simulation.
+   - Maintenance agent: learns how each motor normally behaves (current, winding temperature, vibration per speed),
+     then warns on unusual values or rising trends and estimates the minutes left until a limit.
+   - Troubleshooting agent: explains faults and finds stuck stations, blocked conveyors and missing commands.
+   - PID tuning agent: step test on a copy of the plant, fits a model and suggests PI settings, then checks them.
+   - Electrical agent: motor protection, fuse, cable and I/O module estimates from the plant.
+   - PLC test agent: runs test cases (start, stop, emergency stop, drive faults, production) against the program
+     that runs the plant (built-in logic or your PLC) and writes a report.
+   An optional cloud assistant (the user's own API key, in the Windows app) can call these agents as tools. */
+(function (root) {
+'use strict';
+const PB = root.PB;
+const RAW = 27648;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fx = (v, d) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d);
+
+/* ---------- maintenance agent ---------- */
+const LIM = { vib: 7.1, T: 130, warnVib: 4.5, warnT: 110 };   // ISO 10816 class II "unsatisfactory" and a winding limit for class F
+const BINS = 5;
+function newModel() {
+  const b = () => ({ n: 0, m: 0, s: 0 });
+  return { tLearn: 0, bins: Array.from({ length: BINS }, () => ({ vib: b(), T: b(), cur: b() })), hist: [], acc: 0, z: 0, health: 100, warn: false, alarm: false, rul: 32767, why: '', learned: false };
+}
+const add = (st, x) => { st.n++; const d = x - st.m; st.m += d / st.n; st.s += d * (x - st.m); };
+const sd = (st) => (st.n > 1 ? Math.sqrt(st.s / (st.n - 1)) : 0);
+function slope(pts, key) {
+  if (pts.length < 8) return 0;
+  let sx = 0, sy = 0, sxx = 0, sxy = 0; const n = pts.length;
+  for (const p of pts) { sx += p.t; sy += p[key]; sxx += p.t * p.t; sxy += p.t * p[key]; }
+  const d = n * sxx - sx * sx; return d ? (n * sxy - sx * sy) / d : 0;
+}
+function observe(sim, dt) {
+  const A = sim.ai || (sim.ai = { mon: {}, diag: {}, test: null, t: 0 });
+  A.t += dt;
+  for (const d of sim.drives || []) {
+    if (d.mon === false) continue;
+    const e = sim.es[d.id], M = A.mon[d.id] || (A.mon[d.id] = newModel());
+    M.acc += dt; if (M.acc < 0.5) continue;
+    const step = M.acc; M.acc = 0;
+    const s = Math.abs(e.spd || 0), run = s > 0.05, In = d.amps || 7.5;
+    const x = { vib: e.vib || 0, T: e.T == null ? 25 : e.T, cur: (e.cur || 0) / In };
+    if (run) M.hist.push({ t: A.t, vib: x.vib, T: x.T });
+    while (M.hist.length && M.hist[0].t < A.t - 120) M.hist.shift();
+    const learnFor = aiLearn(sim, d.id);
+    const bin = M.bins[clamp(Math.floor(s * BINS), 0, BINS - 1)];
+    /* learn while running and healthy; the first seconds after a start are skipped (motor still warming) */
+    if (run && !e.code && M.tLearn < learnFor) { add(bin.vib, x.vib); add(bin.T, x.T); add(bin.cur, x.cur); M.tLearn += step; }
+    M.learned = M.tLearn >= learnFor;
+    let z = 0, why = [];
+    if (M.learned && run) {
+      let b = bin;
+      if (b.vib.n < 4) { let best = null, bd = 9; M.bins.forEach((c, i) => { if (c.vib.n >= 4 && Math.abs(i - Math.floor(s * BINS)) < bd) { bd = Math.abs(i - Math.floor(s * BINS)); best = c; } }); b = best || b; }
+      if (b.vib.n >= 4) {
+        /* temperature is slow and keeps rising for a while after learning, so it gets a wider band */
+        /* the winding keeps warming up for minutes after a start, so temperature counts only when it is really hot */
+        const zv = (x.vib - b.vib.m) / Math.max(sd(b.vib), 0.15), zt = x.T > 80 ? (x.T - b.T.m) / Math.max(sd(b.T), 8) : 0, zc = (x.cur - b.cur.m) / Math.max(sd(b.cur), 0.04);
+        z = Math.max(zv, zt, zc);
+        if (zv > 4) why.push(`vibration ${fx(x.vib, 1)} mm/s, normal ${fx(b.vib.m, 1)}`);
+        if (zt > 4) why.push(`winding ${Math.round(x.T)} °C, normal ${Math.round(b.T.m)} °C`);
+        if (zc > 4) why.push(`current ${fx(x.cur * In, 1)} A, normal ${fx(b.cur.m * In, 1)} A`);
+      }
+    }
+    const sv = slope(M.hist, 'vib') * 60, sT = slope(M.hist, 'T') * 60;   // per minute
+    let rul = 32767;
+    if (M.hist.length >= 30) {
+      const rv = sv > 0.02 && x.vib < LIM.vib ? (LIM.vib - x.vib) / sv : Infinity, rt = sT > 0.3 && x.T > 80 && x.T < LIM.T ? (LIM.T - x.T) / sT : Infinity;
+      const r = Math.min(rv, rt); if (isFinite(r)) rul = Math.round(clamp(r, 0, 32766));
+      if (rv < 60) why.push(`vibration rising ${fx(sv, 2)} mm/s per minute`);
+      if (rt < 60) why.push(`temperature rising ${fx(sT, 1)} °C per minute`);
+    }
+    const risk = Math.max(x.vib / LIM.vib, (x.T - 25) / (LIM.T - 25), x.cur / 2.2, M.learned ? z / 12 : 0);
+    M.z = z; M.rul = rul; M.health = Math.round(100 * (1 - clamp(risk, 0, 1)));
+    M.alarm = !!e.code || x.vib >= LIM.vib || x.T >= LIM.T;
+    M.warn = M.alarm || (M.learned && z > 4) || rul < 30 || x.vib > LIM.warnVib || x.T > LIM.warnT;
+    if (e.code) why.unshift(faultText(d, e.code));
+    M.why = why.join('; ');
+  }
+  diagTimers(sim, A, dt);
+  if (A.test) A.test.tick(sim, dt);
+}
+function aiLearn(sim, id) { for (const el of sim.scene.els) if (el.type === 'ai' && el.target === id) return el.learn || 60; return 60; }
+function readSig(sim, el, n) {
+  const M = sim.ai && sim.ai.mon[el.target];
+  if (!M) return n === 'Health' ? 100 : n === 'RUL' ? 32767 : false;
+  switch (n) { case 'Health': return M.health; case 'Warn': return M.warn; case 'Alarm': return M.alarm; case 'RUL': return M.rul; case 'Learned': return M.learned; }
+  return false;
+}
+function relearn(sim, id) { if (!sim.ai) return; for (const k of Object.keys(sim.ai.mon)) if (!id || k === id) sim.ai.mon[k] = newModel(); }
+
+/* ---------- troubleshooting agent ---------- */
+const DRV_FAULT = {
+  1: ['overcurrent', 'The motor took more than 2.2 x rated current for a second: blocked or overloaded machine, or a too short ramp.', 'Check the mechanics and the load, make the ramp longer, then reset the fault.'],
+  2: ['motor overtemperature', 'The winding passed 140 °C: overload for a long time, poor cooling, or running slowly with a high load.', 'Let it cool below 110 °C, reduce the load, then reset.'],
+  3: ['bearing damage', 'Vibration grew until the bearing failed. A reset does not help.', 'Replace the bearing (Reset of the plant), and use the vibration trend to plan this before it fails.'],
+  4: ['encoder', 'The encoder signal is missing.', 'Check the encoder cable and the encoder.'],
+};
+const AX_FAULT = {
+  1: ['target outside the stroke', 'PosSet was outside 0..length.', 'Limit PosSet in your program, then reset.'],
+  2: ['start without homing', 'A move was started before the axis knew its position.', 'Home first (Home, wait for Homed), then start.'],
+  3: ['following error', 'The axis could not follow its set position: something blocks it.', 'Remove the obstacle, reset, and home again if needed.'],
+};
+function faultText(d, code) { const f = DRV_FAULT[code]; return f ? `fault ${code}: ${f[0]}` : `fault ${code}`; }
+function diagTimers(sim, A, dt) {
+  const D = A.diag;
+  for (const st of sim.stations || []) {
+    const e = sim.es[st.id], k = st.id, d = D[k] || (D[k] = { wait: 0, busy: 0, prog: -1 });
+    const d2 = PB.ST[st.type];
+    const cmd = d2 && d2.cmd ? !!sim.Q[st.id + '_' + d2.cmd] : false;
+    d.wait = e.present && !cmd && e.pref && !doneFor(e.pref, d2) ? d.wait + dt : 0;
+    const prog = e.pref ? (e.pref.prog || 0) + (e.pref.fill || 0) + e.pref.st : -1;
+    d.busy = e.present && cmd && prog === d.prog ? d.busy + dt : 0; d.prog = prog;
+  }
+  for (const L of sim.lanes || []) {
+    const d = D[L.id] || (D[L.id] = { still: 0, sum: -1 });
+    const sum = L.prods.reduce((a, p) => a + p.s, 0);
+    d.still = sim.Q[L.id + '_Run'] && L.prods.length && Math.abs(sum - d.sum) < 0.01 ? d.still + dt : 0; d.sum = sum;
+  }
+}
+function doneFor(p, d) { if (!d || !d.op || !PB.PRODUCTS[p.t]) return true; const o = PB.OPS[d.op]; return PB.PRODUCTS[p.t].ops.indexOf(d.op) < 0 || p.st >= o[1]; }
+function diagnose(sim) {
+  const out = [], A = sim.ai || { mon: {}, diag: {} }, D = A.diag || {};
+  const f = (sev, el, text, fix) => out.push({ sev, el, text, fix: fix || '' });
+  if (sim.mode === 'plc' && !sim.linked) f('alarm', '', 'Logic is PLC, but no PLC is connected: every output stays off.', 'I/O tab: choose the driver and Connect (or use Logic: Built-in).');
+  const pnl = sim.panel && sim.es[sim.panel.id];
+  if (pnl && pnl.estop) f('warn', sim.panel.id, 'The emergency stop is pressed: the line cannot run.', 'Release the E-stop (click it again) and press Start.');
+  for (const d of sim.drives || []) {
+    const e = sim.es[d.id], M = A.mon && A.mon[d.id];
+    if (e.code) { const t = DRV_FAULT[e.code] || ['fault', '', '']; f('alarm', d.id, `${d.label || d.id}: ${d.drive === 'dol' ? 'motor protection tripped' : 'drive fault ' + e.code} (${t[0]}). ${t[1]}`, t[2]); }
+    else if (M && M.warn) f('warn', d.id, `${d.label || d.id}: maintenance warning, health ${M.health} %. ${M.why || ''}${M.rul < 32767 ? ` About ${M.rul} min until a limit.` : ''}`, 'Plan maintenance; look at the bearing, the load and the cooling.');
+    else if (M && !M.learned && (sim.ai && sim.ai.t > 1)) f('info', d.id, `${d.label || d.id}: the maintenance agent is still learning normal behaviour (${Math.round(M.tLearn)} of ${aiLearn(sim, d.id)} s running).`);
+    if (sim.Q[d.id + '_Run'] && d.drive !== 'dol' && !(+sim.Q[d.id + '_Speed'] > 0) && !e.code) f('warn', d.id, `${d.label || d.id}: Run is on but the speed set point is 0, so the motor does not turn.`, `Write a speed to ${d.id}_Speed (0..27648).`);
+    if (d.wear && d.wear !== 'none') f('info', d.id, `${d.label || d.id}: a practice fault is set (${d.wear}).`);
+  }
+  for (const x of sim.axes || []) {
+    const e = sim.es[x.id];
+    if (e.code) { const t = AX_FAULT[e.code] || ['fault', '', '']; f('alarm', x.id, `${x.label || x.id}: axis fault ${e.code} (${t[0]}). ${t[1]}`, t[2]); }
+    else if (sim.Q[x.id + '_Start'] && !e.homed) f('warn', x.id, `${x.label || x.id}: Start is on, but the axis is not homed.`, 'Home the axis first.');
+    else if (!sim.Q[x.id + '_Enable'] && (sim.Q[x.id + '_Start'] || sim.Q[x.id + '_Home'])) f('warn', x.id, `${x.label || x.id}: commands come, but Enable is off.`, `Set ${x.id}_Enable.`);
+  }
+  for (const st of sim.stations || []) {
+    const d = D[st.id], e = sim.es[st.id], d2 = PB.ST[st.type]; if (!d || !d2) continue;
+    if (d.wait > 8) f('warn', st.id, `${st.id}: a product waits for ${Math.round(d.wait)} s, but ${st.id}_${d2.cmd} stays 0.`, `Your program should set ${st.id}_${d2.cmd} while ${st.id}_Present is 1 and the product is not done.`);
+    if (d.busy > 6) {
+      if (st.type === 'sealer' && e.temp < (st.temp || 180) * 0.9) f('warn', st.id, `${st.id}: Seal is on, but the jaws are only ${Math.round(e.temp)} °C (need ${Math.round((st.temp || 180) * 0.9)} °C).`, 'Wait for the temperature before sealing.');
+      else if (st.type === 'filler' && st.tank && sim.tankFrac(st.tank) <= 0.001) f('warn', st.id, `${st.id}: fills, but its tank ${st.tank} is empty.`, 'Fill the tank.');
+      else if (d2.kind !== 'press' && d2.kind !== 'push') f('warn', st.id, `${st.id}: ${d2.cmd} is on for ${Math.round(d.busy)} s, but the product does not change.`, 'Check that this product type needs this station.');
+    }
+  }
+  for (const L of sim.lanes || []) {
+    const d = D[L.id];
+    if (d && d.still > 10) f('warn', L.id, `${L.id}: runs, but its products have not moved for ${Math.round(d.still)} s (a closed stopper or a full conveyor after it).`, 'Look at the stoppers on this conveyor and the conveyor it feeds.');
+    if (L.el.drv === 'vfd' && sim.Q[L.id + '_Run'] && !(+sim.Q[L.id + '_Speed'] > 0)) f('warn', L.id, `${L.id}: Run is on but the belt speed set point is 0.`, `Write ${L.id}_Speed.`);
+  }
+  for (const el of sim.scene.els) {
+    if (el.fault && el.fault !== 'none') f('info', el.id, `${el.id}: a practice sensor fault is set (${el.fault}).`);
+    if (el.type === 'tank') { const fr = sim.tankFrac(el.id); if (fr != null && fr > 0.97) f('warn', el.id, `${el.id}: almost full (${Math.round(fr * 100)} %).`); else if (fr != null && fr < 0.02) f('info', el.id, `${el.id}: empty.`); }
+  }
+  if (sim.stats && sim.stats.badOut) f('warn', '', `${sim.stats.badOut} defective product(s) reached an exit.`, 'Reject them before the exit (camera or detector, then pusher).');
+  const rank = { alarm: 0, warn: 1, info: 2 };
+  out.sort((a, b) => rank[a.sev] - rank[b.sev]);
+  if (!out.length) out.push({ sev: 'ok', el: '', text: 'Nothing unusual found.', fix: '' });
+  return out;
+}
+
+/* ---------- PID tuning agent (step test on a copy of the plant) ---------- */
+function analogSignals(scene) {
+  const all = PB.allSignals(scene), act = [], meas = [];
+  for (const s of all) if (s.t !== 'Bool') (s.d === 'Q' ? act : meas).push(s.tag);
+  return { act, meas };
+}
+function tune(scene, act, meas, opt) {
+  opt = opt || {};
+  const sim = new PB.Sim(JSON.parse(JSON.stringify(scene)), 11); sim.mode = 'manual';
+  const dt = 0.1, u0 = opt.u0 == null ? 0.4 : opt.u0, u1 = opt.u1 == null ? 0.6 : opt.u1, sig = PB.allSignals(sim.scene);
+  const sAct = sig.find((s) => s.tag === act), sMeas = sig.find((s) => s.tag === meas);
+  if (!sAct || !sMeas) return { ok: false, error: 'Choose an analog output and an analog input of this plant.' };
+  const base = opt.hold || {};
+  for (const k in base) sim.Q[k] = base[k];
+  /* keep everything that the loop needs switched on (pumps, drives) as the user set it in "hold" */
+  const y = () => +sim.I[meas] || 0, setU = (u) => { sim.Q[act] = Math.round(u * RAW); };
+  const run = (sec, f) => { for (let t = 0; t < sec; t += dt) { if (f) f(); sim.step(dt); } };
+  setU(u0);
+  /* wait until steady: change below 0.2 % of the span over 20 s, at most 600 s */
+  let prev = y(), t0 = 0;
+  for (; t0 < 600; t0 += 20) { run(20); const v = y(); if (Math.abs(v - prev) < RAW * 0.002) break; prev = v; }
+  const y0 = y(), pts = [];
+  setU(u1);
+  let tt = 0;
+  for (; tt < (opt.max || 900); tt += dt) { sim.step(dt); pts.push({ t: tt + dt, y: y() }); if (tt > 30 && tt % 10 < dt) { const n = pts.length, a = pts[n - 1].y, b = pts[Math.max(0, n - 200)].y; if (Math.abs(a - b) < RAW * 0.001 && Math.abs(a - y0) > RAW * 0.005) break; } }
+  const dy = pts[pts.length - 1].y - y0, du = (u1 - u0) * RAW;
+  if (Math.abs(dy) < RAW * 0.002) return { ok: false, error: `${meas} did not react to ${act}. Switch on what the loop needs (pump, valve, drive) and try again.` };
+  /* integrating process (a level that keeps rising): slope at the end is still large */
+  const n = pts.length, tail = pts.slice(Math.floor(n * 0.7));
+  const sl = (tail[tail.length - 1].y - tail[0].y) / Math.max(dt, tail[tail.length - 1].t - tail[0].t);
+  const integrating = Math.abs(sl) * 60 > Math.abs(dy) * 0.15 && n * dt > 60;
+  let K, T, L, Kc, Ti, model;
+  if (integrating) {
+    const Kv = sl / du;   // measurement change per second per output count
+    const iDead = pts.findIndex((p) => Math.abs(p.y - y0) > Math.abs(dy) * 0.02); L = iDead > 0 ? pts[iDead].t : dt;
+    const tc = Math.max(L, opt.tc || 10); Kc = 1 / (Kv * (tc + L)); Ti = 4 * (tc + L);
+    model = `integrating: ${fx(Kv * RAW * 60 / RAW * 100, 2)} % per minute per % output, dead time ${fx(L, 1)} s`;
+    K = Kv; T = 0;
+  } else {
+    K = dy / du;
+    const at = (fr) => { const v = y0 + fr * dy; const i = pts.findIndex((p) => (dy > 0 ? p.y >= v : p.y <= v)); return i >= 0 ? pts[i].t : pts[n - 1].t; };
+    const t28 = at(0.283), t63 = at(0.632);
+    T = Math.max(dt, 1.5 * (t63 - t28)); L = Math.max(0, t63 - T);
+    const tc = Math.max(L, opt.tc || T);   // SIMC with a smooth closed loop (tc = T): robust also for ramps and limits
+    Kc = T / (K * (tc + L)); Ti = Math.min(T, 4 * (tc + L));
+    model = `first order: gain ${fx(K, 3)}, time constant ${fx(T, 1)} s, dead time ${fx(L, 1)} s`;
+  }
+  /* check: closed loop on a fresh copy, set point step of 10 % of the span */
+  const chk = new PB.Sim(JSON.parse(JSON.stringify(scene)), 11); chk.mode = 'manual';
+  for (const k in base) chk.Q[k] = base[k];
+  chk.Q[act] = Math.round(u0 * RAW);
+  for (let t = 0; t < Math.max(60, t0 + 20); t += dt) chk.step(dt);
+  const ys = +chk.I[meas] || 0, sp = ys + RAW * 0.1 * Math.sign(dy || 1);
+  let I = u0 * RAW, peak = ys, tSet = null, trace = [];
+  const span = Math.abs(sp - ys);
+  for (let t = 0; t < Math.max(120, (integrating ? Ti : T + L) * 8); t += dt) {
+    const yv = +chk.I[meas] || 0, e = sp - yv;
+    I = clamp(I + Kc * dt / Ti * e, 0, RAW);
+    chk.Q[act] = Math.round(clamp(Kc * e + I, 0, RAW));
+    chk.step(dt);
+    peak = dy > 0 ? Math.max(peak, yv) : Math.min(peak, yv);
+    if (Math.abs(e) > span * 0.05) tSet = null; else if (tSet == null) tSet = t;
+    if (trace.length < 400 && Math.round(t / dt) % 5 === 0) trace.push([+t.toFixed(1), Math.round(yv)]);
+  }
+  const over = Math.max(0, (Math.abs(peak - ys) - span) / span * 100);
+  const yr = RAW, gainPct = Kc;   // both signals 0..27648, so the gain is the same in % per %
+  return {
+    ok: true, act, meas, integrating, model, K, T, L, Kc, Ti, Kp_pct: gainPct, overshoot: over, settle: tSet, y0, dy, u0, u1, trace,
+    text: `Model ${model}. Suggested PI: gain ${fx(Kc, 3)} (output % per measurement %), Ti ${fx(Ti, 1)} s, Td 0. ` +
+      `Check on a copy of the plant: overshoot ${fx(over, 0)} %, settles within 5 % in ${tSet == null ? 'more than the test time' : fx(tSet, 0) + ' s'}. ` +
+      `For PID_Compact: Gain = ${fx(Kc * yr / RAW, 3)}, Ti = ${fx(Ti, 1)} s, Td = 0 (with input and output both scaled 0..100 %).`,
+  };
+}
+
+/* ---------- electrical agent ---------- */
+const CABLE = [[1.5, 16], [2.5, 22], [4, 30], [6, 38], [10, 52], [16, 69], [25, 90], [35, 111], [50, 133], [70, 168], [95, 201], [120, 232]];
+const FUSE = [2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250];
+function electrical(scene) {
+  const rows = [], all = PB.allSignals(scene);
+  for (const d of scene.els.filter((e) => e.type === 'drive')) {
+    const In = d.amps || 7.5, vfd = d.drive !== 'dol', P = Math.sqrt(3) * 400 * In * 0.85 * 0.9 / 1000;
+    const Ifeed = vfd ? In * 1.1 : In, fuse = FUSE.find((v) => v >= (vfd ? 1.25 : 1.6) * In) || FUSE[FUSE.length - 1];
+    const cab = (CABLE.find((c) => c[1] >= fuse) || CABLE[CABLE.length - 1])[0];
+    rows.push({ id: d.id, label: d.label || d.id, In, P: fx(P, 1), start: vfd ? 'frequency converter' : 'direct on line',
+      protect: vfd ? `drive's own motor protection set to ${fx(In, 1)} A` : `motor circuit breaker set to ${fx(In, 1)} A (class 10)`,
+      fuse: vfd ? `${fuse} A gG fuses or a breaker for the drive input` : `${fuse} A (or the breaker's own short-circuit protection)`,
+      cable: `${cab} mm² Cu${vfd ? ', shielded motor cable, shield on both ends' : ''}`, contactor: vfd ? 'mains contactor optional (safety: STO)' : `contactor AC-3 at least ${fx(Math.ceil(In), 0)} A` });
+  }
+  const n = { DI: 0, DQ: 0, AI: 0, AQ: 0, DInt: 0 };
+  for (const s of all) { if (s.t === 'Bool') n[s.d === 'I' ? 'DI' : 'DQ']++; else if (s.t === 'DInt' && s.d === 'I') n.DInt++; else n[s.d === 'I' ? 'AI' : 'AQ']++; }
+  const mods = { DI: Math.ceil(n.DI / 16), DQ: Math.ceil(n.DQ / 16), AI: Math.ceil(n.AI / 8), AQ: Math.ceil(n.AQ / 4) };
+  return { rows, io: n, mods, note: 'Estimates for 400 V, cos φ 0.85, η 0.9, copper cable laid on a wall (IEC 60364-5-52, method C). Check with the motor plate, the drive manual and the local rules before you build.' };
+}
+
+/* ---------- PLC test agent ---------- */
+function* tests(sim, rep) {
+  const lanes = () => (sim.lanes || []).map((L) => L.id + '_Run');
+  const motors = () => lanes().concat((sim.drives || []).map((d) => d.id + '_Run'), sim.scene.els.filter((e) => e.type === 'pump' || e.type === 'fan').map((e) => e.id + '_Run'));
+  const anyOn = (tags) => tags.some((t) => !!sim.Q[t]), allOff = (tags) => tags.every((t) => !sim.Q[t]);
+  const pnl = sim.panel;
+  const wait = function* (sec, cond) { let t = 0; while (t < sec) { if (cond && cond()) return t; t += yield; } return cond ? null : t; };
+  const res = (name, ok, detail) => rep.push({ name, ok, detail });
+  if (!pnl) { res('Operator panel', null, 'No operator panel in the plant: start, stop and emergency stop tests are skipped.'); }
+  else {
+    const e = sim.es[pnl.id];
+    if (e.estop) sim.press(pnl.id, 'EStop', true);
+    sim.press(pnl.id, 'Start', true); yield* wait(0.4); sim.press(pnl.id, 'Start', false);
+    const t1 = yield* wait(3, () => anyOn(motors()));
+    res('Start button starts the line', t1 != null, t1 != null ? `a motor started after ${fx(t1 + 0.4, 1)} s` : 'no conveyor, motor, pump or fan started within 3 s');
+    yield* wait(3);
+    sim.press(pnl.id, 'Stop', true); yield* wait(0.4); sim.press(pnl.id, 'Stop', false);
+    const t2 = yield* wait(2, () => allOff(lanes()));
+    res('Stop button stops the conveyors', t2 != null, t2 != null ? `stopped after ${fx(t2 + 0.4, 1)} s` : `still running: ${lanes().filter((t) => sim.Q[t]).join(', ')}`);
+    sim.press(pnl.id, 'Start', true); yield* wait(0.4); sim.press(pnl.id, 'Start', false); yield* wait(3);
+    sim.press(pnl.id, 'EStop', true);
+    const t3 = yield* wait(1, () => allOff(motors()));
+    res('Emergency stop switches every motor off within 1 s', t3 != null, t3 != null ? `all off after ${fx(t3, 2)} s` : `still on: ${motors().filter((t) => sim.Q[t]).join(', ')}`);
+    yield* wait(1); sim.press(pnl.id, 'EStop', true);
+    sim.press(pnl.id, 'Start', true); yield* wait(0.4); sim.press(pnl.id, 'Start', false);
+    const t4 = yield* wait(3, () => anyOn(motors()));
+    res('Restart after the emergency stop', t4 != null, t4 != null ? 'the line runs again after release and Start' : 'the line did not start again');
+  }
+  for (const d of sim.drives || []) {
+    const e = sim.es[d.id];
+    yield* wait(3);
+    if (!sim.Q[d.id + '_Run']) { res(`${d.id}: reaction to a drive fault`, null, 'skipped: the drive is not running'); continue; }
+    e.code = 1;
+    const t = yield* wait(2, () => !sim.Q[d.id + '_Run']);
+    res(`${d.id}: Run goes off when the drive faults`, t != null, t != null ? `after ${fx(t, 1)} s` : 'Run stayed on for 2 s with a faulted drive');
+    e.code = 0; e.oc = 0; yield* wait(1);
+  }
+  const s0 = Object.assign({}, sim.stats);
+  if (pnl) { sim.press(pnl.id, 'Start', true); yield* wait(0.4); sim.press(pnl.id, 'Start', false); }
+  yield* wait(60);
+  const out = sim.stats.out - s0.out, bad = (sim.stats.badOut || 0) - (s0.badOut || 0), made = sim.stats.made - s0.made;
+  res('Production for 60 s', out > 0, `made ${made}, out ${out}, rejected ${sim.stats.rej - s0.rej}`);
+  const hasReject = sim.scene.els.some((e) => e.type === 'pusher');
+  if (hasReject) res('No defective product reaches an exit', bad === 0, bad ? `${bad} defective product(s) went out` : 'all defective products were rejected');
+  const stuck = diagnose(sim).filter((x) => x.sev === 'warn' && /waits|has not moved/.test(x.text));
+  res('No station or conveyor stuck', !stuck.length, stuck.length ? stuck.map((x) => x.text).join(' ') : 'nothing stuck');
+}
+class Tester {
+  constructor(sim) { this.rep = []; this.g = tests(sim, this.rep); this.done = false; this.g.next(); this.t = 0; }
+  tick(sim, dt) { if (this.done) return; this.t += dt; const r = this.g.next(dt); if (r.done) { this.done = true; if (this.onDone) this.onDone(this.rep); } }
+}
+function runTests(sim, onDone) { if (!sim.ai) observe(sim, 0); const T = new Tester(sim); T.onDone = onDone; sim.ai.test = T; return T; }
+function report(rep, sim) {
+  const L = [`# PLC test report: ${sim.scene.name || 'plant'}`, '', `Logic: ${sim.mode === 'plc' ? 'PLC' : sim.mode === 'local' ? 'built-in' : sim.mode}, ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`, ''];
+  for (const r of rep) L.push(`- ${r.ok === true ? 'PASS' : r.ok === false ? 'FAIL' : 'SKIP'}  ${r.name}: ${r.detail}`);
+  const p = rep.filter((r) => r.ok === true).length, f = rep.filter((r) => r.ok === false).length;
+  L.push('', `${p} passed, ${f} failed, ${rep.length - p - f} skipped.`);
+  return L.join('\n');
+}
+
+/* ---------- state summary for the cloud assistant ---------- */
+function snapshot(sim) {
+  const s = { plant: sim.scene.name, logic: sim.mode, time_s: Math.round(sim.t), stats: sim.stats, motors: [], axes: [], findings: diagnose(sim).slice(0, 20) };
+  for (const d of sim.drives || []) { const e = sim.es[d.id], M = sim.ai && sim.ai.mon[d.id]; s.motors.push({ id: d.id, name: d.label, type: d.drive, rpm: Math.round(Math.abs(e.spd || 0) * (d.rpm || 1450)), current_A: +fx(e.cur || 0, 1), temp_C: Math.round(e.T || 25), vib_mm_s: +fx(e.vib || 0, 2), fault: e.code || 0, health: M ? M.health : null, rul_min: M ? M.rul : null }); }
+  for (const x of sim.axes || []) { const e = sim.es[x.id]; s.axes.push({ id: x.id, pos_mm: +fx(e.ap || 0, 2), homed: !!e.homed, busy: !!e.mode, fault: e.code || 0 }); }
+  return s;
+}
+const TOOLS = [
+  { name: 'plant_state', description: 'Current state of the simulated plant: production counters, motors with current, temperature, vibration, faults and health, servo axes, and the troubleshooting findings.', input_schema: { type: 'object', properties: {} } },
+  { name: 'signals', description: 'PLC signals of the plant with their address, type, meaning and current value. Optional filter by element id or text.', input_schema: { type: 'object', properties: { filter: { type: 'string' } } } },
+  { name: 'tune_loop', description: 'Step test on a copy of the plant between an analog output and an analog input, returns a model and PI settings.', input_schema: { type: 'object', properties: { output: { type: 'string', description: 'analog output tag, e.g. XV1_Set' }, input: { type: 'string', description: 'analog input tag, e.g. LT1_Val' } }, required: ['output', 'input'] } },
+  { name: 'electrical', description: 'Motor protection, fuse and cable estimates and I/O module count for the plant.', input_schema: { type: 'object', properties: {} } },
+];
+
+PB.AI = { observe, readSig, relearn, diagnose, tune, analogSignals, electrical, runTests, report, snapshot, TOOLS, LIM };
+})(typeof window !== 'undefined' ? window : globalThis);

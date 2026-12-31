@@ -82,6 +82,14 @@ input.adr.bad { border-color: #c62828; background: #ffebee; }
 .mpslot.no { background: #ffebee; }
 .sighead { margin-top: 12px; }
 table.psig td { vertical-align: top; padding: 3px 4px; }
+.aisec { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; }
+.aisec h4 { margin: 0 0 6px; font-size: 13px; }
+.aif { font-size: 12px; padding: 4px 6px; border-radius: 5px; margin: 3px 0; border-left: 4px solid #90a4ae; background: #f5f7f9; }
+.aif.alarm { border-color: #e53935; background: #fdecea; } .aif.warn { border-color: #fb8c00; background: #fff4e5; } .aif.ok { border-color: #43a047; background: #edf7ee; }
+.aif .fix { color: #455a64; display: block; margin-top: 2px; }
+.aibar { height: 7px; border-radius: 4px; background: #e0e0e0; overflow: hidden; } .aibar i { display: block; height: 100%; }
+#p-ai table td, #p-ai table th { font-size: 11.5px; padding: 2px 4px; text-align: left; vertical-align: top; }
+#p-ai pre { white-space: pre-wrap; font-size: 11.5px; background: #f5f7f9; padding: 6px; border-radius: 5px; max-height: 260px; overflow: auto; }
 table.psig tr.off td.tag, table.psig tr.off td.ty { opacity: .45; }
 table.psig td.tag { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 table.psig td.tag .mean { font-family: system-ui, "Segoe UI", sans-serif; font-size: 11px; white-space: normal; }
@@ -168,12 +176,12 @@ dialog.xwide { width: min(1320px, 98vw); }
 </head>
 <body>
 <header>
-  <div class="brand"><b>Plant Builder 2D</b><span>v0.5.11</span></div>
+  <div class="brand"><b>Plant Builder 2D</b><span>v0.6.0</span></div>
   <div class="seg" id="modeSeg"><button data-mode="edit" title="Build and change the plant">Edit</button><button data-mode="run" title="Run the simulation (Space)">Run</button><button data-mode="pause" title="Freeze the simulation (Space)">Pause</button></div>
   <button id="bReset" title="Remove all products and restart">Reset</button>
   <label>Logic <select id="selLogic">
     <option value="local">Built-in (demo)</option><option value="manual">Manual (by hand)</option><option value="plc">PLC (your program)</option></select></label>
-  <label>Speed <select id="selSpeed"><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select></label>
+  <label>Speed <select id="selSpeed"><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option></select></label>
   <label>Plant <select id="selPreset"></select></label>
   <span class="sp"></span>
   <button id="bTags" title="Show tag names on the plant">Tags</button>
@@ -192,9 +200,10 @@ dialog.xwide { width: min(1320px, 98vw); }
     </div>
   </section>
   <aside id="side">
-    <div id="tabs"><button data-tab="props" class="on">Properties</button><button data-tab="io">I/O</button><button data-tab="help">Help</button></div>
+    <div id="tabs"><button data-tab="props" class="on">Properties</button><button data-tab="io">I/O</button><button data-tab="ai">AI</button><button data-tab="help">Help</button></div>
     <div class="pane" id="p-props"></div>
     <div class="pane" id="p-io" hidden></div>
+    <div class="pane" id="p-ai" hidden></div>
     <div class="pane" id="p-help" hidden></div>
   </aside>
 </main>
@@ -301,7 +310,8 @@ dialog.xwide { width: min(1320px, 98vw); }
   <input type="file" id="amFile" accept=".json,application/json" hidden>
 </dialog>
 
-<script id="mod-core">/*@@core@@*/</script>
+<script id="mod-core">/*@@core@@*/
+/*@@ai@@*/</script>
 <script id="mod-tracer">/*@@tracer@@*/</script>
 <script id="mod-picture">/*@@picture@@*/</script>
 <script id="mod-art">/*@@art@@*/</script>

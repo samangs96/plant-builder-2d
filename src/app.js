@@ -31,6 +31,7 @@ const PROPS = {
     F('mon', 'Monitoring values (Current, Temp, Vib)', 'bool'), F('enc', 'Encoder on the shaft (Enc, DINT)', 'bool'), W(F('ppr', 'Encoder pulses per revolution', 'num', 1, 100000, 1), (el) => el.enc),
     F('wear', 'Fault to practice', 'sel', ['none', 'bearing', 'overload', 'encoder'], { none: 'None', bearing: 'Bearing wears out (vibration, heat, then fault)', overload: 'Overload (160 % load, current and heat)', encoder: 'Encoder stops counting after 60 s' }),
     W(F('dsp', 'Built-in speed (%)', 'num', 0, 100, 5), (el) => el.drive !== 'dol')],
+  ai: [F('label', 'Name', 'text'), F('target', 'Watches the motor', 'ref', 'drive'), F('learn', 'Learning time (s of running)', 'num', 5, 3600, 5)],
   axis: [F('label', 'Name', 'text'), F('len', 'Stroke (mm)', 'num', 20, 4000, 10), ANG, F('vmax', 'Maximum speed (mm/s)', 'num', 1, 5000, 5), F('acc', 'Acceleration (mm/s²)', 'num', 10, 50000, 10),
     F('jog', 'Jog buttons (JogP, JogN)', 'bool'), F('enc', 'Encoder (Enc, DINT)', 'bool'), W(F('ppmm', 'Encoder counts per mm', 'num', 0.01, 10000, 0.01), (el) => el.enc),
     F('fault', 'Fault to practice', 'sel', ['none', 'jam'], { none: 'None', jam: 'Blocked at 60 % (following error)' })],
@@ -111,11 +112,11 @@ const LBL = { diffuse: 'Diffuse (light back from the product)', retro: 'Retro-re
   self: 'Own trigger (product in view)', ext: 'PLC (Trig signal)',
   move: 'Pick and place', palletize: 'Palletize onto pallet', assemble: 'Assemble a part', R: 'Right', L: 'Left', auto: 'Always on', plc: 'PLC (Feed signal)', fill: 'Fill "to" tank (25–85 %, analog: to the set point)', drain: 'Drain "from" tank (75–15 %, analog: to the set point)', line: 'Run with the line', on: 'Always open/on', off: 'Always closed/off' };
 const mainQ = (el) => (el.type === 'machine' ? PB.stDef(el).cmd : el.type === 'lamp' || (el.type === 'alarm' && !el.src) ? 'On' : MAIN[el.type]);
-const MAIN = { tabcount: 'Count', sealer: 'Seal', printer: 'Print', drive: 'Run', axis: 'Enable', rig: 'M_Run', robot: 'Start', conv: 'Run', curve: 'Run', fan: 'Run', valve: 'Open', pump: 'Run', src: 'Feed', filler: 'Fill', doser: 'Dose', palletizer: 'Load', capper: 'Down', wrapper: 'Wrap', labeler: 'Lab', pusher: 'Push' };
+const MAIN = { ai: 'Warn', tabcount: 'Count', sealer: 'Seal', printer: 'Print', drive: 'Run', axis: 'Enable', rig: 'M_Run', robot: 'Start', conv: 'Run', curve: 'Run', fan: 'Run', valve: 'Open', pump: 'Run', src: 'Feed', filler: 'Fill', doser: 'Dose', palletizer: 'Load', capper: 'Down', wrapper: 'Wrap', labeler: 'Lab', pusher: 'Push' };
 const GROUPS = [['Conveyors', ['conv', 'curve']], ['Flow', ['src', 'sink']], ['Build your own', ['asm', 'machine', 'rig']], ['My machines', []], ['Stations', ['filler', 'doser', 'capper', 'labeler', 'palletizer', 'wrapper', 'pusher']], ['Pharma and food', ['tabcount', 'sealer', 'printer', 'metal']], ['Robots', ['robot']],
   ['Sensors', ['pe', 'prox', 'dist', 'vision', 'scale']], ['Transmitters', ['tx:temp', 'tx:press', 'tx:flow', 'tx:level']],
   ['Operator', ['button', 'selector', 'estop', 'pot', 'lamp', 'panel', 'light']], ['Displays', ['display', 'textdisp', 'alarm']],
-  ['Process', ['tank', 'valve', 'pump', 'pipe', 'fan']], ['Drives and motion', ['drive', 'axis']], ['Other', ['text', 'pic']]];
+  ['Process', ['tank', 'valve', 'pump', 'pipe', 'fan']], ['Drives and motion', ['drive', 'axis', 'ai']], ['Other', ['text', 'pic']]];
 /* palette entries like tx:press add a transmitter that measures pressure */
 const ptype = (t) => { const [type, meas] = String(t).split(':'); return { type, extra: meas ? { meas } : {} }; };
 
@@ -523,7 +524,7 @@ function field(f, el) {
   else if (f.type === 'bool') inp = `<input type="checkbox" data-k="${f.k}" ${v !== false && v ? 'checked' : ''}>`;
   else if (f.type === 'sel') inp = `<select data-k="${f.k}">${f.a.map((o) => `<option value="${o}" ${String(o) === String(v) ? 'selected' : ''}>${esc((f.b && f.b[o]) || LBL[o] || (PB.PRODUCTS[o] ? PB.PRODUCTS[o].name : o))}</option>`).join('')}</select>`;
   else if (f.type === 'ref') {
-    const opts = scene.els.filter((e) => e !== el && (f.a === 'tank' ? e.type === 'tank' : f.a === 'lane' ? PB.CAT[e.type].kind === 'lane'
+    const opts = scene.els.filter((e) => e !== el && (f.a === 'tank' ? e.type === 'tank' : f.a === 'drive' ? e.type === 'drive' : f.a === 'lane' ? PB.CAT[e.type].kind === 'lane'
       : f.a === 'tx' ? (PB.TX[el.meas] || PB.TX.temp).on.indexOf(e.type) >= 0 : (e.type === 'valve' || e.type === 'pump' || PB.stDef(e) || PB.CAT[e.type].kind === 'lane')));
     inp = `<select data-k="${f.k}"><option value="">${f.a === 'tank' ? 'outside / none' : f.a === 'lane' || f.a === 'tx' ? 'nearest' : 'never'}</option>${opts.map((o) => `<option ${o.id === v ? 'selected' : ''}>${esc(o.id)}</option>`).join('')}</select>`;
   }
@@ -1067,6 +1068,7 @@ function helpHtml() {
 <p class="small"><b>Process and PID.</b> Tanks give the level (and the temperature with a heater), transmitters measure level, temperature, pressure and flow. For a PID loop use analog actuators: a valve set to <i>Control valve 0-100 %</i> (Set, Pos), a pump with a <i>speed drive</i> (Speed, SpdAct) and a heater with <i>power 0-100 %</i> (HeatPwr). The sample plant <i>PID and cascade control</i> has a level loop (master) giving the flow set point to a flow loop (slave) on the control valve, and a temperature loop on the heater. Built-in logic runs these loops with simple PI controllers; with <i>Logic: PLC</i> your own PID (for example PID_Compact) does it.</p>
 <p class="small"><b>Drives, servo and encoder.</b> A <i>Motor with drive</i> runs on a contactor (Run, FB, Trip) or a frequency converter (Run, Speed 0..27648 = 0..rated rpm, SpdAct, Ready, Fault with a fault code, Reset). With monitoring it also sends the motor current (0.1 A), the winding temperature (°C) and the vibration (0.1 mm/s), and an encoder on the shaft counts 4 × the pulses per revolution. Choose a <i>Fault to practice</i>: a bearing that wears out (vibration and heat rise, then a bearing fault), an overload, or an encoder that stops counting; good for maintenance warnings and troubleshooting. A <i>Servo axis</i> works like a positioning drive: Enable, Home, Start with PosSet (0.01 mm) and VelSet (mm/s), Jog; it answers Ready, Homed, Busy, InPos, PosAct and a fault code (target outside, no homing, axis blocked). A conveyor can run on a frequency converter too (Motor: Frequency converter). Your PLC uses its own blocks on these signals: a counter or high-speed-counter logic on Enc, PID on SpdAct, your own sequence or a motion block of your own on the axis. Sample plant: <i>Drives, servo and encoder</i>.</p>
 <p class="small"><b>Pharma and food.</b> The <i>Tablet counter</i> counts tablets into a pill bottle or a blister card (Count, Full, Tabs = tablets counted). The <i>Heat sealer</i> seals blister foil and tray lids (Seal, Done, Temp); it seals only when its jaws are at 90 % of the set temperature, so a cold start is something your program has to wait for. The <i>Serial printer</i> prints a serial number for track and trace (Print, Done, Serial = last number printed). The <i>Metal detector / X-ray</i> sets Out for a contaminated product (the feeder's defective share); reject it with a pusher. Products: vial, pill bottle, blister card. Sample plants: <i>Pharma packaging</i> and <i>Food tray line</i>.</p>
+<p class="small"><b>AI tab.</b> Offline agents that work on the running plant, with the built-in logic or with your PLC. <i>Troubleshooting</i> explains drive and axis faults and finds stations that wait for a command, blocked conveyors and set points that are 0. <i>Maintenance</i> learns each motor's normal current, temperature and vibration, then warns on unusual values or a rising trend and estimates the minutes left; the <i>AI maintenance agent</i> element sends Health, Warn, Alarm, RUL and Learned to your PLC. <i>PID tuning</i> makes a step test on a copy of the plant and suggests PI settings (also for PID_Compact). <i>PLC test</i> presses Start, Stop and the emergency stop, faults each drive and produces for a minute, then writes a report. <i>Electrical</i> estimates protection, fuses, cables and I/O modules. The <i>Cloud assistant</i> is optional: with your own API key it answers questions about the plant and uses these agents as tools; without a key nothing leaves the PC.</p>
 <p class="small"><b>Edit, Run, Pause.</b> <i>Edit</i> builds and changes the plant. <i>Run</i> runs the simulation. <i>Pause</i> freezes it where it is (sensors and buttons too); <i>Run</i> goes on from there. Space switches between Run and Pause, <i>Reset</i> removes all products and starts the time again.</p>
 <p class="small"><b>Who moves the plant (Logic).</b></p>
 <ul class="small" style="margin:0 0 8px 18px;padding:0">
@@ -1134,8 +1136,9 @@ $('zIn').onclick = () => setZoom(zoom * 1.25); $('zOut').onclick = () => setZoom
 $('wrap').addEventListener('wheel', (ev) => { if (!ev.ctrlKey) return; ev.preventDefault(); setZoom(zoom * (ev.deltaY < 0 ? 1.1 : 1 / 1.1)); }, { passive: false });
 function showTab(t) {
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === t);
-  for (const p of ['props', 'io', 'help']) $('p-' + p).hidden = p !== t;
+  for (const p of ['props', 'io', 'ai', 'help']) $('p-' + p).hidden = p !== t;
   if (t === 'io') renderIO();
+  if (t === 'ai') renderAI(true);
 }
 for (const b of $('tabs').children) b.onclick = () => showTab(b.dataset.tab);
 $('p-help').innerHTML = helpHtml();
@@ -1160,7 +1163,7 @@ function status() {
 }
 
 /* ---------- loop ---------- */
-let last = performance.now(), uiT = 0;
+let last = performance.now(), uiT = 0, aiT = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   /* PLC mode without a working link: all outputs off, nothing moves by itself */
@@ -1171,8 +1174,104 @@ function frame(now) {
     R.update(sim);
     if (window.PBHMI && window.PBHMI.live) window.PBHMI.live(sim, dt);
   }
-  uiT += dt; if (uiT > 0.25) { uiT = 0; liveVals(); status(); }
+  sim.linked = plcLinked();
+  uiT += dt; if (uiT > 0.25) { uiT = 0; liveVals(); status(); aiT = (aiT || 0) + 1; if (aiT >= 4) { aiT = 0; if (!$('p-ai').hidden) renderAI(false); } }
   requestAnimationFrame(frame);
+}
+
+/* ---------- AI tab: offline agents on the running plant, optional cloud assistant ---------- */
+const AIS = { tune: null, tests: null, testRun: null, chat: [], busy: false, key: null, model: 'claude-sonnet-5-5' };
+function renderAI(full) {
+  const AI = PB.AI, box = $('p-ai'); if (!AI || !box) return;
+  if (!full && document.activeElement && box.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { aiLive(); return; }
+  const an = AI.analogSignals(scene), el = AI.electrical(scene);
+  const opt = (l, v) => l.map((t) => `<option${t === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  const tu = AIS.tune || {};
+  let h = `<p class="small mut" style="margin-top:0">These agents run on this PC, without internet. They watch the plant while it runs, with the built-in logic or with your PLC.</p>`;
+  h += `<div class="aisec"><h4>Troubleshooting</h4><div id="aiDiag"></div></div>`;
+  h += `<div class="aisec"><h4>Maintenance (motors)</h4><div id="aiMon"></div><p class="small mut">It learns each motor's normal current, temperature and vibration for each speed, then warns on unusual values or a rising trend and estimates the minutes left. To send this to your PLC, add an <i>AI maintenance agent</i> (Drives and motion) and pick the motor. <button id="aiRelearn">Learn again</button></p></div>`;
+  h += `<div class="aisec"><h4>PID tuning</h4>${an.act.length && an.meas.length ? `<div class="row"><label class="small">Output <select id="aiAct">${opt(an.act, tu.act || an.act[0])}</select></label> <label class="small">Measurement <select id="aiMeas">${opt(an.meas, tu.meas || an.meas[0])}</select></label></div>
+    <p class="small mut">Step test from 40 % to 60 % on a copy of the plant (outputs that are on now stay on), then a model, PI settings and a check of the closed loop. The running plant is not touched.</p><button id="aiTune">Run step test</button><div id="aiTuneR">${tu.html || ''}</div>` : '<p class="small mut">This plant has no analog output and input pair.</p>'}</div>`;
+  h += `<div class="aisec"><h4>PLC test</h4><p class="small mut">Presses Start, Stop and the emergency stop, faults each running drive and produces for 60 s, then checks what the program did. Use it with Logic: PLC to test your own program. It takes about 2 minutes of plant time.</p><button id="aiTest">${AIS.testRun && !AIS.testRun.done ? 'Running…' : 'Run tests'}</button> ${AIS.tests ? '<button id="aiTestSave">Save report</button>' : ''}<div id="aiTestR">${AIS.tests ? `<pre>${esc(AI.report(AIS.tests, sim))}</pre>` : ''}</div></div>`;
+  h += `<div class="aisec"><h4>Electrical (estimates)</h4>${el.rows.length ? `<table><tr><th>Motor</th><th>kW</th><th>Protection</th><th>Fuse</th><th>Cable</th></tr>${el.rows.map((r) => `<tr><td>${esc(r.label)}<br><span class="mut">${r.In} A, ${esc(r.start)}</span></td><td>${r.P}</td><td>${esc(r.protect)}</td><td>${esc(r.fuse)}</td><td>${esc(r.cable)}</td></tr>`).join('')}</table>` : '<p class="small mut">No motor with drive in this plant.</p>'}
+    <p class="small">I/O: ${el.io.DI} DI, ${el.io.DQ} DQ, ${el.io.AI} AI, ${el.io.AQ} AQ${el.io.DInt ? `, ${el.io.DInt} counters (DInt)` : ''} → about ${el.mods.DI} × DI 16, ${el.mods.DQ} × DQ 16, ${el.mods.AI} × AI 8, ${el.mods.AQ} × AQ 4 modules.</p><p class="small mut">${esc(el.note)}</p></div>`;
+  h += `<div class="aisec"><h4>Cloud assistant (optional)</h4>${window.pbNative ? `<p class="small mut">Ask questions about the running plant in your own words. It uses Claude with <b>your</b> API key and the agents above as tools. Only then the plant state goes over the internet; without a key nothing leaves this PC.</p>
+    <div class="row"><input id="aiKey" type="password" placeholder="${AIS.key ? 'key saved' : 'API key (sk-ant-…)'}" style="flex:1"> <button id="aiKeySave">Save key</button> ${AIS.key ? '<button id="aiKeyDel">Remove</button>' : ''}</div>
+    <div class="row"><label class="small">Model <input id="aiModel" value="${esc(AIS.model)}" style="width:150px"></label></div>
+    <div id="aiChat">${AIS.chat.filter((m) => m.show).map((m) => `<div class="aif ${m.role === 'user' ? '' : 'ok'}">${esc(m.show)}</div>`).join('')}</div>
+    <div class="row"><input id="aiQ" placeholder="Why does the line stop? How do I tune the level loop?" style="flex:1"> <button id="aiAsk"${AIS.busy ? ' disabled' : ''}>${AIS.busy ? '…' : 'Ask'}</button></div>` : '<p class="small mut">In the Windows app.</p>'}</div>`;
+  box.innerHTML = h;
+  aiLive();
+  const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
+  on('aiRelearn', () => { AI.relearn(sim); renderAI(true); });
+  on('aiTune', () => {
+    const act = $('aiAct').value, meas = $('aiMeas').value, hold = {};
+    for (const s of PB.allSignals(scene)) if (s.d === 'Q' && s.t === 'Bool' && sim.Q[s.tag]) hold[s.tag] = true;
+    $('aiTuneR').innerHTML = '<p class="small">Testing…</p>';
+    setTimeout(() => {
+      const r = AI.tune(scene, act, meas, { hold });
+      AIS.tune = { act, meas, html: r.ok ? `<p class="small">${esc(r.text)}</p>${aiChart(r)}` : `<p class="small" style="color:#c62828">${esc(r.error)}</p>` };
+      renderAI(true);
+    }, 30);
+  });
+  on('aiTest', () => {
+    if (AIS.testRun && !AIS.testRun.done) return;
+    if (mode !== 'run') setMode('run'); playing = true;
+    AIS.tests = null; AIS.testRun = AI.runTests(sim, (rep) => { AIS.tests = rep; renderAI(true); });
+    renderAI(true);
+  });
+  on('aiTestSave', () => saveFile(fileBase() + '_PLC_test_report.md', AI.report(AIS.tests, sim)));
+  on('aiKeySave', async () => { const k = $('aiKey').value.trim(); if (!k) return; const r = await window.pbNative.aiKey(k); AIS.key = r.has; alertNote(r.has ? 'Key saved on this PC.' : 'Not saved: ' + (r.error || '')); renderAI(true); });
+  on('aiKeyDel', async () => { const r = await window.pbNative.aiKey(''); AIS.key = r.has; renderAI(true); });
+  on('aiAsk', () => aiAsk());
+  const q = $('aiQ'); if (q) q.onkeydown = (ev) => { if (ev.key === 'Enter') aiAsk(); };
+  const m = $('aiModel'); if (m) m.onchange = () => { AIS.model = m.value.trim() || 'claude-sonnet-5-5'; };
+  if (window.pbNative && window.pbNative.aiKey && AIS.key === null) window.pbNative.aiKey().then((r) => { AIS.key = !!(r && r.has); renderAI(true); });
+}
+function aiLive() {
+  const AI = PB.AI, d = $('aiDiag'), m = $('aiMon'); if (!d) return;
+  d.innerHTML = AI.diagnose(sim).slice(0, 12).map((f) => `<div class="aif ${f.sev}">${esc(f.text)}${f.fix ? `<span class="fix">→ ${esc(f.fix)}</span>` : ''}</div>`).join('');
+  const mon = (sim.ai && sim.ai.mon) || {}, ds = (sim.drives || []).filter((x) => x.mon !== false);
+  m.innerHTML = ds.length ? `<table><tr><th>Motor</th><th>Health</th><th>State</th><th>Left</th></tr>${ds.map((x) => {
+    const M = mon[x.id]; if (!M) return `<tr><td>${esc(x.label || x.id)}</td><td colspan="3" class="mut">not running yet</td></tr>`;
+    const c = M.alarm ? '#e53935' : M.warn ? '#fb8c00' : '#43a047';
+    return `<tr><td>${esc(x.label || x.id)}</td><td style="width:70px"><div class="aibar"><i style="width:${M.health}%;background:${c}"></i></div>${M.health} %</td><td>${M.alarm ? 'alarm' : M.warn ? 'warning' : M.learned ? 'normal' : `learning ${Math.round(M.tLearn)} s`}${M.why ? `<br><span class="mut">${esc(M.why)}</span>` : ''}</td><td>${M.rul < 32767 ? M.rul + ' min' : '–'}</td></tr>`;
+  }).join('')}</table>` : '<p class="small mut">No motor with monitoring values in this plant (Motor with drive, Monitoring values on).</p>';
+}
+function aiChart(r) {
+  if (!r.trace || !r.trace.length) return '';
+  const w = 300, hh = 90, xs = r.trace.map((p) => p[0]), ys = r.trace.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs) || 1, y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = (x) => ((x - x0) / Math.max(1e-6, x1 - x0)) * (w - 10) + 5, sy = (y) => hh - 5 - ((y - y0) / Math.max(1, y1 - y0)) * (hh - 10);
+  return `<svg width="${w}" height="${hh}" style="background:#fafafa;border:1px solid #e0e0e0;border-radius:4px"><polyline fill="none" stroke="#1e88e5" stroke-width="1.6" points="${r.trace.map((p) => sx(p[0]).toFixed(1) + ',' + sy(p[1]).toFixed(1)).join(' ')}"/></svg><div class="small mut">Closed loop with the suggested PI: ${esc(r.meas)} after a set point step of 10 %.</div>`;
+}
+async function aiAsk() {
+  const q = $('aiQ'); if (!q || AIS.busy) return; const text = q.value.trim(); if (!text) return;
+  if (!AIS.key) { alertNote('Save your API key first.'); return; }
+  AIS.chat.push({ role: 'user', content: text, show: text }); AIS.busy = true; renderAI(true);
+  const system = 'You help a PLC programmer with a simulated plant in Plant Builder 2D. Signals: analog values 0..27648 = 0..100 %, positions in 0.01 mm. Use the tools to look at the plant before you answer. Answer briefly, in the language of the question, with concrete PLC signal names.';
+  const msgs = AIS.chat.filter((m) => m.role).map((m) => ({ role: m.role, content: m.content }));
+  try {
+    for (let i = 0; i < 6; i++) {
+      const r = await window.pbNative.aiChat({ model: AIS.model, system, messages: msgs, tools: PB.AI.TOOLS });
+      if (!r.ok) { AIS.chat.push({ show: 'Error: ' + r.error }); break; }
+      const c = r.msg.content || []; msgs.push({ role: 'assistant', content: c });
+      const uses = c.filter((b) => b.type === 'tool_use');
+      if (!uses.length) { const t = c.filter((b) => b.type === 'text').map((b) => b.text).join('\n'); AIS.chat.push({ role: 'assistant', content: c, show: t }); break; }
+      const res = uses.map((u) => ({ type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(aiTool(u.name, u.input || {})).slice(0, 20000) }));
+      msgs.push({ role: 'user', content: res });
+      AIS.chat.push({ role: 'assistant', content: c }, { role: 'user', content: res });
+    }
+  } catch (e) { AIS.chat.push({ show: 'Error: ' + e.message }); }
+  AIS.busy = false; renderAI(true);
+}
+function aiTool(name, inp) {
+  const AI = PB.AI;
+  if (name === 'plant_state') return AI.snapshot(sim);
+  if (name === 'signals') { const f = String(inp.filter || '').toLowerCase(); return PB.allSignals(scene).filter((s) => !f || s.tag.toLowerCase().includes(f) || (s.desc || '').toLowerCase().includes(f)).slice(0, 120).map((s) => ({ tag: s.plc, dir: s.d, type: s.t, addr: (scene.io || {})[s.tag] || '', meaning: s.desc, value: s.d === 'Q' ? sim.Q[s.tag] : sim.I[s.tag] })); }
+  if (name === 'tune_loop') { const hold = {}; for (const s of PB.allSignals(scene)) if (s.d === 'Q' && s.t === 'Bool' && sim.Q[s.tag]) hold[s.tag] = true; const r = AI.tune(scene, inp.output, inp.input, { hold }); delete r.trace; return r; }
+  if (name === 'electrical') return AI.electrical(scene);
+  return { error: 'unknown tool' };
 }
 
 const api = { askText, scene: () => scene, sim: () => sim, R: () => R, select: (id) => { sel = id; renderProps(); }, saveFile, copyText, note: alertNote, fileBase, changed, pushUndo,

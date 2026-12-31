@@ -4,7 +4,7 @@
    emitted JavaScript against the live simulation, so what you see is what the script does. */
 (function (root) {
 'use strict';
-const PB_VER = '0.5.11';   // shown in the exported files
+const PB_VER = '0.6.0';   // shown in the exported files
 const PB = root.PB, ART = root.ART, NS = 'http://www.w3.org/2000/svg';
 const f = ART.f, esc = ART.esc, $ = (id) => document.getElementById(id);
 const num = (x) => { const s = (+x).toFixed(4).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
