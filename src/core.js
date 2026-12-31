@@ -137,7 +137,7 @@ const CAT = {
   alarm:  { name: 'Alarm', pre: 'AL', kind: 'free', def: { text: 'Tank level high', src: '' } },
   tx:     { name: 'Transmitter', pre: 'TT', kind: 'free', def: { meas: 'temp', target: '', fmt: 's7', range: 0 } },
   fan:    { name: 'Fan', pre: 'FAN', kind: 'free', def: { size: 1 } },
-  drive:  { name: 'Motor with drive', pre: 'MOT', kind: 'free', def: { label: 'Motor', drive: 'vfd', rev: false, rpm: 1450, amps: 7.5, ramp: 2, load: 60, tool: 'fan', mon: true, enc: false, ppr: 1024, wear: 'none', dsp: 75 } },
+  drive:  { name: 'Motor with drive', pre: 'MOT', kind: 'free', def: { label: 'Motor', drive: 'vfd', ctl: 'vf', rev: false, rpm: 1450, amps: 7.5, ramp: 2, load: 60, tool: 'fan', mon: true, enc: false, ppr: 1024, wear: 'none', dsp: 75, trq0: 50, brake: false } },
   ai:     { name: 'AI maintenance agent', pre: 'AI', kind: 'free', def: { label: 'AI agent', target: '', learn: 60 } },
   axis:   { name: 'Servo axis', pre: 'AX', kind: 'free', rot: 1, def: { a: 0, label: 'Axis', len: 400, vmax: 250, acc: 1000, jog: true, enc: false, ppmm: 100, fault: 'none' } },
   light:  { name: 'Stack light', pre: 'LT', kind: 'free', def: {} },
@@ -253,10 +253,12 @@ function sigsAll(el) {
     q('Run', vfd ? 'Drive run (ON command)' : 'Contactor on (direct on line)');
     if (el.rev) q('Rev', vfd ? 'Reverse direction' : 'Reverse contactor (direction)');
     q('Reset', vfd ? 'Fault reset (rising edge)' : 'Motor protection reset (rising edge)');
-    if (vfd) q('Speed', `Speed set point, 0..27648 = 0..${rpm} rpm`, 'Int');
+    if (vfd) q('Speed', el.ctl === 'trq' ? `Speed limit in torque control, 0..27648 = 0..${rpm} rpm` : `Speed set point, 0..27648 = 0..${rpm} rpm${el.ctl === 'plc' ? ' (speed limit in torque control)' : ''}`, 'Int');
+    if (vfd && (el.ctl === 'trq' || el.ctl === 'plc')) q('TrqSet', 'Torque set point in 0.1 % of rated torque (1000 = 100 %, max 2000)', 'Int');
+    if (vfd && el.ctl === 'plc') q('Mode', 'Control mode: 0 V/f, 1 sensorless vector, 2 vector with encoder, 3 torque', 'Int');
     if (vfd) { i('Ready', 'Drive ready (switched on, no fault)'); i('Running', 'Motor turning'); i('Fault', 'Drive fault'); i('Code', 'Fault code: 0 none, 1 overcurrent, 2 motor overtemperature, 3 bearing damage (vibration), 4 encoder', 'Int'); i('SpdAct', `Actual speed, 0..27648 = 0..${rpm} rpm`, 'Int'); }
     else { i('FB', 'Contactor feedback, motor running'); i('Trip', 'Motor protection tripped (1 = tripped)'); }
-    if (el.mon !== false) { i('Current', `Motor current in 0.1 A (rated ${el.amps || 7.5} A = ${Math.round((el.amps || 7.5) * 10)})`, 'Int'); i('Temp', 'Winding temperature in °C', 'Int'); i('Vib', 'Vibration velocity in 0.1 mm/s (ISO 10816: > 71 = 7.1 mm/s is bad)', 'Int'); }
+    if (el.mon !== false) { i('Current', `Motor current in 0.1 A (rated ${el.amps || 7.5} A = ${Math.round((el.amps || 7.5) * 10)})`, 'Int'); i('Temp', 'Winding temperature in °C', 'Int'); i('Vib', 'Vibration velocity in 0.1 mm/s (ISO 10816: > 71 = 7.1 mm/s is bad)', 'Int'); if (vfd) i('TrqAct', 'Actual motor torque in 0.1 % of rated torque (1000 = 100 %)', 'Int'); }
     if (el.enc) i('Enc', `Encoder on the motor shaft, ${(el.ppr || 1024) * 4} counts per revolution (4x ${el.ppr || 1024} ppr, wraps like a DINT)`, 'DInt');
   }
   else if (t === 'ai') {
@@ -501,7 +503,7 @@ class Sim {
     this.rigs = this.scene.els.filter(e => e.type === 'rig');
     this.drives = this.scene.els.filter(e => e.type === 'drive');
     this.axes = this.scene.els.filter(e => e.type === 'axis');
-    for (const d of this.drives) { const e = this.es[d.id]; if (e.T == null) Object.assign(e, { T: 25, w: 0, spd: 0, cur: 0, vib: 0, code: 0, oc: 0, enc: 0, rTime: 0, rst: false }); }
+    for (const d of this.drives) { const e = this.es[d.id]; if (e.T == null) Object.assign(e, { T: 25, w: 0, spd: 0, ref: 0, trq: 0, cur: 0, vib: 0, code: 0, oc: 0, enc: 0, rTime: 0, rst: false }); }
     for (const x of this.axes) { const e = this.es[x.id]; if (e.ap == null) Object.assign(e, { ap: (x.len || 400) * 0.3, av: 0, homed: false, code: 0, mode: '', tgt: 0, vs: 0, inpos: false, blk: 0, enc: 0, eS: false, eH: false, eR: false }); }
     this.asms = root.PBASM ? this.scene.els.filter(e => e.type === 'asm') : [];
     for (const m of this.asms) root.PBASM.init(this, m, this.es[m.id]);
@@ -702,24 +704,93 @@ class Sim {
      'overload' runs the motor at 160 % of its set load, 'encoder' stops the encoder counting after a minute. */
   driveMove(d, e, dt) {
     const Q = this.Q, vfd = d.drive !== 'dol', In = d.amps || 7.5;
+    const encBroken = d.wear === 'encoder' && e.rTime > 60;
+    const ctl = !vfd ? 'dol' : d.ctl === 'plc' ? ['vf', 'slvc', 'vc', 'trq'][clamp(Math.round(+Q[d.id + '_Mode'] || 0), 0, 3)] : (d.ctl || 'vf');
+    e.ctl = ctl;
     const rst = !!Q[d.id + '_Reset'];
-    if (rst && !e.rst && e.code && e.T < 110 && !(e.code === 3 && e.w >= 1)) { e.code = 0; e.oc = 0; }
+    /* fault 4 stays only while the drive still runs vector control on the broken encoder: the PLC can switch Mode and reset */
+    if (rst && !e.rst && e.code && e.T < 110 && !(e.code === 3 && e.w >= 1) && !(e.code === 4 && encBroken && ctl === 'vc')) { e.code = 0; e.oc = 0; }
     e.rst = rst;
     const on = !!Q[d.id + '_Run'] && !e.code, dir = d.rev && Q[d.id + '_Rev'] ? -1 : 1;
-    const tg = on ? dir * (vfd ? clamp((+Q[d.id + '_Speed'] || 0) / RAW, 0, 1) : 1) : 0;
-    const rate = e.code ? 1 / 3 : 1 / Math.max(0.1, vfd ? (d.ramp || 2) : 0.5), dv = clamp(tg - e.spd, -rate * dt, rate * dt);
-    e.spd += dv;
-    const s = Math.abs(e.spd), run = s > 0.02, acc = dt > 0 ? Math.abs(dv) / dt / rate : 0;
-    const load = clamp((d.load == null ? 60 : d.load) / 100 * (d.wear === 'overload' ? 1.6 : 1), 0, 3) + (d.wear === 'bearing' ? 0.25 * e.w : 0);
-    e.cur = run || acc > 0.05 ? In * (0.35 + 0.65 * load * Math.max(s, 0.15)) + In * (vfd ? 0.5 : 5) * acc : 0;
+    e.on = on;
+    const sp = on ? dir * (vfd ? clamp((+Q[d.id + '_Speed'] || 0) / RAW, 0, 1) : 1) : 0;
+    /* load torque (per unit of rated torque): constant (belt, disc, bare shaft) or rising with speed² (fan, mixer) */
+    const L = clamp((d.load == null ? 60 : d.load) / 100 * (d.wear === 'overload' ? 1.6 : 1), 0, 3) + (d.wear === 'bearing' ? 0.25 * e.w : 0);
+    const quad = d.tool === 'fan' || d.tool === 'mixer', Tm = { fan: 1.2, mixer: 1.5, disc: 0.8, pulley: 0.5, none: 0.4 }[d.tool] || 0.6;
+    const s0 = e.spd, sg = Math.sign(s0), TLm = L * (quad ? 0.15 + 0.85 * s0 * s0 : 1);
+    /* ramp generator of the drive (a contactor has none) */
+    const rate = 1 / Math.max(0.1, d.ramp || 2), r0 = e.ref || 0;
+    e.ref = vfd ? r0 + clamp(sp - r0, -rate * dt, rate * dt) : sp;
+    let T = 0, sN = s0, energized = on || (!e.code && Math.abs(s0) > 0.02 && vfd);
+    /* the shaft: Tm ds/dt = T - load; the load only brakes, it never turns the shaft round */
+    const shaft = (Tq) => { let n = s0 + (Tq - TLm * (sg || Math.sign(Tq))) / Tm * dt; if (sg === 0 && Math.abs(Tq) <= TLm) n = 0; else if (sg !== 0 && Math.sign(n) !== sg && Math.sign(Tq) !== Math.sign(n)) n = 0; return n; };
+    /* the speed controller does not know the load: it estimates it (integral part) with the gain ki */
+    const est = (ki) => { e.tl = (e.tl || 0) + (TLm * (sg || Math.sign(e.ref)) - (e.tl || 0)) * Math.min(1, ki * dt); return e.tl; };
+    /* braking: a drive without a brake resistor takes back little energy (about 30 % torque); its DC-link
+       controller then stretches the ramp, as a real drive does */
+    const regen = vfd ? (d.brake ? 1.5 : 0.3) : 2.5;
+    const follow = (goal, k, Tmax, ki) => {
+      /* the speed error decays with the controller's bandwidth k (exact for any step), torque limited */
+      const want = goal - (goal - s0) * Math.exp(-k * dt);
+      const base = ki ? est(ki) : TLm * Math.sign(want || sg);
+      T = clamp(base + Tm * (want - s0) / Math.max(dt, 1e-6), -Tmax, Tmax);
+      const mv = Math.sign(s0 || want);
+      if (mv && T * mv < -regen) { T = -regen * mv; sN = shaft(T); return; }
+      sN = ki ? shaft(T) : Math.abs(T) < Tmax ? want : shaft(T);
+    };
+    /* speed after the slip: the slip lowers the speed, it never turns the motor the other way */
+    const slipped = (k) => Math.sign(e.ref) * Math.max(0, Math.abs(e.ref) - k * TLm);
+    if (e.code || (!energized && vfd)) { T = 0; sN = shaft(0); energized = false; e.tl = 0; e.ref = sN; }
+    else if (ctl === 'dol') {
+      /* induction motor on the line: torque from the slip, breakdown torque 2.5, rated slip 4 % */
+      /* implicit step in the linear slip band, so it stays stable for long steps */
+      if (on) { const a = 25 * dt / Tm; T = Math.abs(dir - s0) > 0.3 ? dir * 2.2 : clamp((25 * (dir - s0) + a * TLm * sg) / (1 + a), -2.5, 2.5); sN = shaft(T); }
+      else { T = 0; sN = shaft(0); }
+    }
+    else if (ctl === 'vf') {
+      /* V/f: no speed controller. The speed lags the frequency and drops with the load (slip 3 % at rated torque);
+         above the pull-out torque (2.0) the motor stalls */
+      /* the pull-out torque falls at low frequency (no boost) */
+      const Tmx = 2.0 * clamp(0.4 + 6 * Math.abs(e.ref), 0.4, 1);
+      follow(slipped(0.03), 4, Tmx);
+      e.lim = Math.abs(T) >= Tmx - 1e-9;   /* at the pull-out torque the drive sits on its current limit */
+    }
+    else if (ctl === 'slvc') follow(slipped(0.004), 25, 1.6, 6);
+    else if (ctl === 'vc') {
+      /* closed-loop vector control needs the encoder: a broken encoder is fault 4 */
+      if (encBroken || !d.enc) { if (on && !e.code && encBroken) e.code = 4; follow(slipped(0.004), 25, 1.6, 6); }
+      else follow(e.ref, 60, 2.0, 20);
+    }
+    else if (ctl === 'trq') {
+      /* torque control: the PLC sets the torque, the load decides the speed; Speed is the speed limit */
+      const Tc = on ? dir * clamp((+Q[d.id + '_TrqSet'] || 0) / 1000, 0, 2) : 0, lim = Math.abs(sp);
+      if (!on) follow(e.ref, 25, 1.6, 6);
+      else if (Math.abs(s0) > lim + 1e-6 && Math.sign(Tc) === sg) follow(sg * lim, 25, 1.6, 6);   /* above the limit (limit lowered): back to it */
+      else {
+        T = Tc; sN = shaft(T);
+        const sgn = Math.sign(sN);
+        if (sgn && Math.abs(sN) > lim && Math.abs(s0) <= lim + 1e-6) {
+          /* the speed limiter: only as much torque as holds the limit, never more than the set torque */
+          const want = sgn * lim; T = clamp(TLm * sgn + Tm * (want - s0) / Math.max(dt, 1e-6), -2, 2); if (sgn * T > sgn * Tc) T = Tc; sN = shaft(T); if (Math.abs(sN) > lim) sN = want;
+        }
+        e.ref = sN;   /* bumpless when the PLC switches back to speed control */
+      }
+    }
+    const acc = dt > 0 ? Math.abs(sN - s0) / dt : 0;
+    e.spd = sN; e.trq = energized ? T : 0;
+    const s = Math.abs(e.spd), run = s > 0.02;
+    /* current: magnetising part plus torque part; a contactor start takes 4..6 x rated current */
+    e.cur = !energized ? 0 : ctl === 'vf' && e.lim ? In * 2.5 : In * (0.3 + 0.7 * Math.abs(T)) + (!vfd && on ? In * 4.5 * clamp(Math.abs(dir - e.spd), 0, 1) : 0);
+    if (ctl !== 'vf') e.lim = false;
     if (d.wear === 'bearing' && run) e.w = Math.min(1, e.w + dt * s / 300);
     const goal = 25 + 75 * Math.pow(e.cur / In, 2) * (vfd ? 1 : 1.1) + 45 * e.w * (run ? 1 : 0);
     e.T += (goal - e.T) * Math.min(1, dt / 90);
     e.vib = run ? (0.6 + 1.2 * s) * (1 + 0.05 * Math.sin(this.t * 7)) + 18 * e.w * e.w * s : 0;
-    e.oc = e.cur > 2.2 * In && acc < 0.05 ? e.oc + dt : 0;
+    /* overcurrent: more than 2.2 x rated current for 1 s while not starting (a stalled or blocked motor) */
+    e.oc = e.cur > 2.2 * In && (acc < 0.05 || s < 0.05) && !(!vfd && s < 0.9 && acc > 0.05) ? e.oc + dt : 0;
     if (!e.code) { if (e.oc > 1) e.code = 1; else if (e.T > 140) e.code = 2; else if (e.w >= 1) e.code = 3; }
     if (run) e.rTime += dt;
-    if (d.enc && !(d.wear === 'encoder' && e.rTime > 60)) e.enc += e.spd * (d.rpm || 1450) / 60 * (d.ppr || 1024) * 4 * dt;
+    if (d.enc && !encBroken) e.enc += e.spd * (d.rpm || 1450) / 60 * (d.ppr || 1024) * 4 * dt;
     e.ang = ((e.ang || 0) + e.spd * 720 * dt) % 360;
   }
   /* Servo axis: trapezoid moves with the set speed and acceleration. A move needs a reference (homing);
@@ -969,10 +1040,10 @@ class Sim {
       const run = Math.abs(e.spd || 0) > 0.02;
       switch (s.n) {
         case 'Ready': return !e.code; case 'Running': return run; case 'Fault': return !!e.code; case 'Code': return e.code || 0;
-        case 'FB': return run && !e.code; case 'Trip': return !!e.code;
+        case 'FB': return !!e.on;   /* contactor feedback: the contactor is closed (the motor may still coast after it opens) */ case 'Trip': return !!e.code;
         case 'SpdAct': return Math.round(clamp(Math.abs(e.spd || 0), 0, 1.2) * RAW);
         case 'Current': return Math.round((e.cur || 0) * 10); case 'Temp': return Math.round(e.T == null ? 25 : e.T); case 'Vib': return Math.round((e.vib || 0) * 10);
-        case 'Enc': return dint(e.enc || 0);
+        case 'Enc': return dint(e.enc || 0); case 'TrqAct': return Math.round((e.trq || 0) * 1000);
       }
       return false;
     }
@@ -1107,6 +1178,7 @@ class Sim {
     for (const L of this.lanes) { Q[L.id + '_Run'] = run && !hold[L.id]; if (L.el.drv === 'vfd') Q[L.id + '_Speed'] = Math.round((L.el.dsp == null ? 100 : L.el.dsp) / 100 * RAW); }
     for (const d of this.drives || []) {
       Q[d.id + '_Run'] = run && !es[d.id].code; if (d.drive !== 'dol') Q[d.id + '_Speed'] = Math.round(clamp((d.dsp == null ? 75 : d.dsp) / 100, 0, 1) * RAW);
+      if (d.drive !== 'dol' && (d.ctl === 'trq' || d.ctl === 'plc')) Q[d.id + '_TrqSet'] = Math.round(clamp(d.trq0 == null ? 50 : +d.trq0, 0, 200) * 10);
       Q[d.id + '_Reset'] = false;
     }
     /* servo axis demo: home once, then move between 20 % and 80 % of the length, a short pause at each end */

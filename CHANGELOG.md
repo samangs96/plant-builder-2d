@@ -5,6 +5,13 @@
 - Motor with drive: on a contactor or a frequency converter (Run, Rev, Reset, Speed, SpdAct, Ready,
   Running, Fault with a fault code), monitoring values (current, winding temperature, vibration), an
   encoder on the shaft, and faults to practice (bearing wear, overload, encoder loss).
+- Frequency converter control modes, like a real drive: V/f (speed drops with the load, about 3 % slip at
+  rated torque; stalls on the current limit and trips when the load is too big), sensorless vector,
+  vector with encoder (exact; a broken encoder is fault 4), torque control (TrqSet in 0.1 %, Speed is the
+  speed limit) or chosen by the PLC (Mode 0..3). TrqAct reports the motor torque. Load torque is constant
+  or rises with speed² (fan, mixer); without a brake resistor the drive brakes with about 30 % torque, so
+  big loads stop slower than the ramp. A contactor start takes 4..6 x the rated current; its FB follows
+  the contactor (the motor may still coast).
 - Servo axis: Enable, Home, Start, Jog, PosSet and PosAct in 0.01 mm, VelSet, InPos, Busy and fault codes
   (target outside the stroke, start without homing, following error when it is blocked).
 - Conveyors and curves can run on a frequency converter (Speed, SpdAct).
@@ -17,6 +24,10 @@
   Optional cloud assistant with the user's own API key (Windows app); without a key nothing leaves the PC.
 - Example SCL: axis sequence that holds commands until the axis answers, maintenance warning, VFD speeds.
 - HMI: product cells fit the picture (carton flaps were cut off).
+- HMI: tanks show their level as a live number in % and (TIA Portal, TwinCAT, CODESYS screens) a liquid
+  in 10 steps, instead of a fixed number in the picture. Longer value names (Current, SpdAct, TrqAct) are
+  no longer cut off in TwinCAT and CODESYS screens.
+- TIA Portal screen build: the object count no longer counts the background (was "137 of 138").
 - Tests: drive_test.js and ai_test.js in CI; the I/O test checks 32-bit Modbus values.
 
 ## v0.5.11 (Beta) — fixes

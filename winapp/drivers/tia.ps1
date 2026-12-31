@@ -422,7 +422,7 @@ try {
       }
     }
     try { $v = ($scr.Validate() | Out-String).Trim(); if ($v) { Note ('validate screen: ' + $v) } } catch { Note ('validate: ' + $_.Exception.Message) }
-    Log ('Screen objects: ' + $made.items + ' of ' + @($spec.items).Count + ', lamps with tag colors: ' + $made.maps + ', problems: ' + $global:pbErrors)
+    Log ('Screen objects: ' + $made.items + ' of ' + @($spec.items | Where-Object { -not $_.back }).Count + ', objects with tag colors: ' + $made.maps + ', problems: ' + $global:pbErrors)
     $tia.Dispose()
     Done $true ('Screen "' + $name + '" ' + $(if ($upd) { 'updated' } else { 'built' }) + ': ' + $made.items + ' objects. Tags: ' + $made.yours + ' signals on your own PLC tags, ' + $made.plc + ' new PLC tags at free addresses, ' + $internal.Count + ' internal HMI tags (connect them yourself)' + $(if ($made.dup) { ', ' + $made.dup + ' old Plant Builder PLC tags share an address with yours (see the log)' } else { '' }) + $(if ($global:pbErrors) { ', ' + $global:pbErrors + ' notes (see the log)' } else { '' }) + '. Not saved: check it, then save the project in TIA Portal.')
   }

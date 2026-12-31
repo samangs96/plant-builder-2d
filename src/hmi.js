@@ -171,6 +171,12 @@ function plan(scene, opt) {
     const tag = DIRECT(el) ? el.id + '_Out' : lt ? lt : fillType ? el.id + '_' + sd.cmd : el.id + '_F';
     P.objs.push(Object.assign({ name: el.id, kind: 'gio', layer: LAYER_OF(el.type), list, tag, el, frames: fr.length }, r));
     if (!DIRECT(el) && !lt && !fillType) P.tags.push({ name: tag, int: true, type: 'Int', start: 0, desc: 'Frame of ' + el.id });
+    /* a tank shows its level as a live number in % (an internal tag the tick script writes), not in the picture */
+    if (el.type === 'tank' && !el.rot) {
+      const [cx, cy] = S(el.x, el.y), pw = Math.max(30, Math.round(40 * k)), ph = Math.max(14, Math.round(18 * k));
+      P.objs.push({ name: el.id + '_Pct', kind: 'io', internal: true, pct: true, layer: 3, tag: el.id + '_Pct', el, x: Math.round(cx - pw / 2), y: Math.round(cy - ph / 2), w: pw, h: ph });
+      P.tags.push({ name: el.id + '_Pct', int: true, type: 'Int', start: 0, desc: 'Level of ' + el.id + ' in % (for the I/O field on the tank)' });
+    }
   }
   /* product graphics */
   const pc = { x: -cw / 2, y: -ch / 2, w: cw, h: ch }, pw = Math.max(1, Math.round(cw * k)), ph = Math.max(1, Math.round(ch * k));
@@ -202,7 +208,7 @@ function plan(scene, opt) {
     P.tags.push({ name: r.el.id + '_A', int: true, type: 'Real', start: 0, desc: 'Robot cycle position 0..8 of ' + r.el.id });
     P.tags.push({ name: r.el.id + '_C', int: true, type: 'Int', start: 0, desc: 'Product carried by ' + r.el.id });
   }
-  P.objs = P.objs.filter((o) => o.kind !== 'io' || P.on.has(o.tag));
+  P.objs = P.objs.filter((o) => o.kind !== 'io' || o.internal || P.on.has(o.tag));
   /* background */
   let bg = `<rect x="${f(wb.x - 1e4)}" y="${f(wb.y - 1e4)}" width="${2e4}" height="${2e4}" fill="#eef1f4"/>`;
   for (const el of scene.els) {
@@ -396,7 +402,10 @@ function tickIR(P, flav) {
     else if (t === 'axis') body.push(L(fa, `floor(${plc(el.id + '_PosAct')} * 10 / ${Math.max(1, (el.len || 400) * 100)} + 0.5)`), IF(`${fa} < 0`, [L(fa, '0')]), IF(`${fa} > 10`, [L(fa, '10')]));
     else if (t === 'valve') body.push(IF(el.ctl === 'analog' ? `${plc(el.id + '_Pos')} > 1382` : plc(el.id + '_ZSO', true), [L(fa, '1')], [L(fa, '0')]));
     else if (t === 'light') body.push(L(fa, '0'), IF(plc(el.id + '_R', true), [L(fa, `${fa} + 4`)]), IF(plc(el.id + '_Y', true), [L(fa, `${fa} + 2`)]), IF(plc(el.id + '_G', true), [L(fa, `${fa} + 1`)]));
-    else if (t === 'tank') body.push(L(fa, `floor(${plc(el.id + '_Lvl')} * 10 / ${RAW} + 0.5)`), IF(`${fa} < 0`, [L(fa, '0')]), IF(`${fa} > 10`, [L(fa, '10')]));
+    else if (t === 'tank') {
+      body.push(L(fa, `floor(${plc(el.id + '_Lvl')} * 10 / ${RAW} + 0.5)`), IF(`${fa} < 0`, [L(fa, '0')]), IF(`${fa} > 10`, [L(fa, '10')]));
+      if (!el.rot) body.push(L('pc' + j, `floor(${plc(el.id + '_Lvl')} * 100 / ${RAW} + 0.5)`, 'I'), IF(`pc${j} != @n{${el.id}_Pct}`, [SET(el.id + '_Pct', 'pc' + j)]));
+    }
     else if (t === 'vision') body.push(IF(plc(el.id + '_OK', true), [L(fa, '1')], [IF(plc(el.id + '_NOK', true), [L(fa, '2')], [L(fa, '0')])]));
     else if (t === 'asm') {
       /* machine from parts: tools down, carried over, motors running, pop-ups up (all inputs of a group TRUE) */
@@ -533,7 +542,7 @@ function tagRows(P, flav) {
 function objRows(P, flav) {
   const rows = [['Layer', 'Object', 'Type', 'X', 'Y', 'Width', 'Height', 'Graphic / graphic list', 'Tag', 'Animation', 'Animation tag', 'Range from', 'Range to', 'Start X', 'Start Y', 'End X', 'End Y']];
   for (const o of P.objs) {
-    const type = o.kind === 'view' ? 'Graphic view' : o.kind === 'io' ? 'I/O field (Output, decimal, raw PLC value)' : flav === 'c' ? 'Graphic I/O field (Output)' : 'Graphic view, Graphic dynamized by graphic list';
+    const type = o.kind === 'view' ? 'Graphic view' : o.kind === 'io' ? (o.pct ? 'I/O field (Output, decimal, internal tag: level in %)' : 'I/O field (Output, decimal, raw PLC value)') : flav === 'c' ? 'Graphic I/O field (Output)' : 'Graphic view, Graphic dynamized by graphic list';
     const r = [o.layer, o.name, type, o.x, o.y, o.w, o.h, o.kind === 'view' ? o.graphic : o.kind === 'io' ? '' : o.list, o.tag || ''];
     if (o.diag && flav === 'c') r.push('Diagonal movement', o.diag.tag, o.diag.from, o.diag.to, o.diag.x0, o.diag.y0, o.diag.x1, o.diag.y1);
     else if (o.diag) r.push('Left/Top set by PlantTick script');
@@ -607,6 +616,7 @@ move in animation tags. Two ways to run that animation, same screen objects for 
    - Graphic I/O fields: mode Output, graphic list and process tag as listed, background/fill pattern transparent.
    - I/O fields (*_V, analog sensors and camera codes): mode Output, decimal, process tag as listed.
      They show the raw PLC value (S7 0..27648, Beckhoff 0..32767, or mm/g); add linear scaling to the tag if you want units.
+   - Tank level fields (*_Pct): mode Output, decimal, the internal tag *_Pct. PlantTick writes the level in % into it.
    - Product objects (*_P0, *_P1, ...): Graphic I/O field with GL_Product and the pocket tag,
      plus Animations > Movements > Diagonal movement: tag *_X, range and start/end positions as listed.
      Configure one, then copy, paste and change tag and positions.
@@ -657,6 +667,7 @@ OPTION B: native screen objects (same idea as the Comfort/Advanced kit)
   4. Place the objects from screen_objects.csv (positions in pixels, screen ${P.W} x ${P.H}).
      Graphic views: dynamize "Graphic" with the graphic list and the tag.
      I/O fields (*_V): output, decimal, process value = the listed tag (raw analog value).
+     Tank level fields (*_Pct): output, decimal, the internal tag *_Pct (PlantTick writes the level in %).
   5. Add a small text box "PlantTick" anywhere. Dynamize its property "Text" with a script,
      trigger Cyclic T${P.opt.cyc}ms, and paste PlantTick_Unified.js as the script body.
      It moves the product objects (Left/Top) and writes the frame tags.
@@ -971,7 +982,9 @@ function plcKit(scene) {
       const vfd = el.drive !== 'dol', flt = x(vfd ? 'Fault' : 'Trip');
       code.push(`// ${el.id} ${vfd ? 'drive' : 'motor'} "${el.label || ''}": run with the line, stop on a fault; reset the fault while the line is stopped`);
       code.push(`${x('Run')} := #LineRun AND NOT ${flt};`);
-      if (vfd) code.push(`${x('Speed')} := ${Math.round(Math.max(0, Math.min(100, el.dsp == null ? 75 : el.dsp)) / 100 * 27648)};   // ${el.dsp == null ? 75 : el.dsp} % of ${el.rpm || 1450} rpm`);
+      if (vfd) code.push(`${x('Speed')} := ${Math.round(Math.max(0, Math.min(100, el.dsp == null ? 75 : el.dsp)) / 100 * 27648)};   // ${el.dsp == null ? 75 : el.dsp} % of ${el.rpm || 1450} rpm${el.ctl === 'trq' || el.ctl === 'plc' ? ' (speed limit in torque control)' : ''}`);
+      if (vfd && el.ctl === 'plc') code.push(`${x('Mode')} := 1;   // control mode: 0 V/f, 1 sensorless vector, 2 vector with encoder, 3 torque`);
+      if (vfd && (el.ctl === 'trq' || el.ctl === 'plc')) code.push(`${x('TrqSet')} := ${Math.round(Math.max(0, Math.min(200, el.trq0 == null ? 50 : +el.trq0)) * 10)};   // torque ${el.trq0 == null ? 50 : el.trq0} % of rated (0.1 % units)`);
       code.push(`${x('Reset')} := ${flt} AND NOT #LineRun;`);
       if (el.mon !== false) {
         vars.push(`      ${el.id}_Warn : Bool;   // ${el.id}: maintenance warning (vibration or temperature high)`);
@@ -1416,11 +1429,31 @@ function tiaSpec(scene, W, H) {
     const b = box[el.id]; if (!b) continue;
     const [x, y] = S(b.x, b.y), w = b.w * k, h = b.h * k, id = el.id, a = A.att[id];
     /* the element's picture, as in Plant Builder (idle state) */
-    const gname = 'PB_' + plant + '_' + id;
-    graphics.push({ name: gname, svg: doc(ART.element(el, a, ART.dyn(el, ART.idle(el), a)), b, Math.max(4, w), Math.max(4, h)) });
+    const gname = 'PB_' + plant + '_' + id, liveTank = el.type === 'tank' && !el.rot;
+    /* a tank is drawn empty: the liquid (10 steps) and the level in % are live objects on top of it */
+    const st0 = liveTank ? Object.assign(ART.idle(el), { l: 0, nopct: true }) : ART.idle(el);
+    graphics.push({ name: gname, svg: doc(ART.element(el, a, ART.dyn(el, st0, a)), b, Math.max(4, w), Math.max(4, h)) });
     items.push({ t: 'GraphicView', name: uniq('PB_' + id), p: { Left: R(x), Top: R(y), Width: Math.max(4, R(w)), Height: Math.max(4, R(h)), Graphic: gname, GraphicStretchMode: 'Uniform', BackFillPattern: 'Transparent' } });
     occupied.push({ x, y, w, h });
     const es = sigs.filter((s) => s.el === el);
+    const lvS = liveTank && es.find((s) => s.n === 'Lvl');
+    if (lvS) {
+      const tag = hmiTag(lvS), tw = el.w || 80, th = el.h || 120, rx = Math.min(tw * 0.22, 20), liq = el.liq || '#4fc3f7', empty = '#eceff1';
+      const segH = (th - 6) / 10;
+      for (let i = 0; i < 10; i++) {
+        /* segment i (0 = bottom) is liquid when the level is at least (i + 0.5) x 10 % */
+        const thr = Math.round((i + 0.5) * RAW / 10), ins = i === 0 || i === 9 ? 3 + rx * 0.45 : 3;
+        const [sx, sy] = S(el.x - tw / 2 + ins, el.y - th / 2 + 3 + (9 - i) * segH);
+        items.push({ t: 'Rectangle', name: uniq('PB_' + id + '_Liq' + i), p: { Left: R(sx), Top: R(sy), Width: Math.max(2, R((tw - 2 * ins) * k)), Height: Math.max(1, Math.ceil(segH * k)), BackColor: empty, BorderWidth: 0 },
+          maps: [{ prop: 'BackColor', tag, entries: [{ from: -32768, to: thr - 1, v: empty }, { from: thr, to: 32767, v: liq }] }],
+          fallback: [{ prop: 'BackColor', code: `return Tags(${JSON.stringify(tag)}).Read() >= ${thr} ? 0xFF${liq.slice(1).toUpperCase()} : 0xFF${empty.slice(1).toUpperCase()};`, cycle: 'T250ms' }],
+          level: { tag, thr, on: liq, off: empty } });
+      }
+      const pw = 40, ph = 18, [px, py] = S(el.x - pw / 2, el.y - ph / 2);
+      items.push({ t: 'IOField', name: uniq('PB_' + id + '_Pct'), p: { Left: R(px), Top: R(py), Width: Math.max(26, R(pw * k)), Height: Math.max(13, R(ph * k)), IOFieldType: 'Output', 'Font.Size': Math.max(9, Math.min(16, R(13 * k))), BackColor: '#ffffff', ForeColor: '#263238', BorderWidth: 0, OutputFormat: '{I} %' },
+        scripts: [{ prop: 'ProcessValue', code: `// level of ${id} in %\nreturn Math.round(Tags(${JSON.stringify(tag)}).Read() * 100 / ${RAW});`, cycle: 'T250ms' }],
+        value: tag, vt: 'Int', div: 276, keepUnit: true, tip: 'Level of ' + id + ' in %' });
+    }
     if (es.length) text('PB_' + id + '_Name', x, Math.max(0, y - 13), Math.max(30, w), 13, id, '#546e7a', 10);
     /* a pilot lamp lights in its own color */
     const lt = LAMP_TAG(el), ls = lt && sigs.find((s) => s.tag === lt);
@@ -1483,8 +1516,10 @@ function tiaSpec(scene, W, H) {
         lampItem('PB_' + id + '_' + s.n + '_L', cx + 6, cy + 7, 5, tag, s.d === 'Q' ? '#43a047' : '#fdd835', '#90a4ae', s.desc);
         text('PB_' + id + '_' + s.n + '_T', cx + 13, cy, colW - 14, rowH, s.n, '#37474f', 10);
       } else {
-        text('PB_' + id + '_' + s.n + '_T', cx, cy, 30, rowH, s.n, '#37474f', 10);
-        items.push({ t: 'IOField', name: uniq('PB_' + id + '_' + s.n + '_V'), p: { Left: R(cx + 30), Top: R(cy), Width: colW - 34, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: numFmt(el, s) }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: s.t, tip: s.desc });
+        /* the name gets room for the longer ones (Current, SpdAct, TrqAct); TwinCAT and CODESYS draw text a bit wider */
+        const lw = Math.min(46, Math.max(30, Math.round(s.n.length * 6.2)));
+        text('PB_' + id + '_' + s.n + '_T', cx, cy, lw, rowH, s.n, '#37474f', 10);
+        items.push({ t: 'IOField', name: uniq('PB_' + id + '_' + s.n + '_V'), p: { Left: R(cx + lw), Top: R(cy), Width: colW - lw - 4, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: numFmt(el, s) }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: s.t, tip: s.desc });
       }
     });
   }

@@ -676,8 +676,8 @@ function tank(el, s) {
     R(x0, y0, w, h, 'none', f(rx), S(2.5)) + R(x0 + 7, y0 + 12, 5, h - 24, '#fff', 2.5, 'opacity=".55"') +
     `<circle class="lsh" cx="${f(x0 + w + 7)}" cy="${f(y0 + h * 0.1)}" r="4" ${S(1.5)}${at('lsh', s)}/>` +
     `<circle class="lsl" cx="${f(x0 + w + 7)}" cy="${f(y0 + h * 0.9)}" r="4" ${S(1.5)}${at('lsl', s)}/>` +
-    R(-19, -9, 38, 18, '#fff', 9, 'opacity=".85"') +
-    `<text class="lt" x="0" y="5" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="${OL}">${txt('lt', s)}</text>` + coil;
+    (s.nopct ? '' : R(-19, -9, 38, 18, '#fff', 9, 'opacity=".85"') +
+    `<text class="lt" x="0" y="5" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="${OL}">${txt('lt', s)}</text>`) + coil;
 }
 function valve(el, s) {
   return R(-24, -5, 11, 10, '#90a4ae', 0, S(1.5)) + R(13, -5, 11, 10, '#90a4ae', 0, S(1.5)) +
@@ -771,7 +771,7 @@ function frames(el) {
   else if (t === 'axis') for (let i = 0; i <= 10; i++) L.push({ p: i / 10, homed: true });
   else if (t === 'rig') L.push({ run: false, fb: false }, { run: true, fb: true, ang: 60 });
   else if (t === 'light') for (let i = 0; i < 8; i++) L.push({ R: !!(i & 4), Y: !!(i & 2), G: !!(i & 1) });
-  else if (t === 'tank') for (let i = 0; i <= 10; i++) L.push({ l: i / 10, lsh: i >= 9, lsl: i <= 1, uid: '-' + i });
+  else if (t === 'tank') for (let i = 0; i <= 10; i++) L.push({ l: i / 10, lsh: i >= 9, lsl: i <= 1, uid: '-' + i, nopct: !el.rot });
   else if (t === 'valve') L.push({ pos: 0 }, { pos: 1 });
   else if (t === 'pump') { L.push({ fb: false, ang: 0, spin: 0 }); for (let i = 0; i < 3; i++) L.push({ fb: true, ang: i * 40, spin: 1 }); }
   else if (t === 'pipe') { L.push({ on: false, off: 0 }); for (let i = 0; i < 3; i++) L.push({ on: true, off: i * 16 / 3 }); }

@@ -8,10 +8,10 @@ const run = (sim, s, f) => { for (let i = 0; i < s * 60; i++) { if (f) f(sim); s
 const I = (sim, t) => sim.I[t];
 
 { // VFD: ramps to the set point, reports speed, current and temperature, stops, faults and resets
-  const sim = new PB.Sim(mk([{ id: 'MOT1', type: 'drive', x: 300, y: 300, drive: 'vfd', rpm: 1500, amps: 10, ramp: 2, load: 60, mon: true, enc: true, ppr: 1000, wear: 'none', tool: 'fan', label: 'M' }]), 3);
+  const sim = new PB.Sim(mk([{ id: 'MOT1', type: 'drive', x: 300, y: 300, drive: 'vfd', ctl: 'slvc', rpm: 1500, amps: 10, ramp: 2, load: 60, mon: true, enc: true, ppr: 1000, wear: 'none', tool: 'fan', label: 'M' }]), 3);
   sim.mode = 'plc';
   const sig = PB.sigs(sim.scene.els[0]).map((s) => s.n).join(',');
-  ok(sig === 'Run,Reset,Speed,Ready,Running,Fault,Code,SpdAct,Current,Temp,Vib,Enc', 'VFD signals: ' + sig);
+  ok(sig === 'Run,Reset,Speed,Ready,Running,Fault,Code,SpdAct,Current,Temp,Vib,TrqAct,Enc', 'VFD signals: ' + sig);
   sim.Q.MOT1_Run = true; sim.Q.MOT1_Speed = 13824;
   run(sim, 0.5); const half = I(sim, 'MOT1_SpdAct');
   ok(half > 3000 && half < 10000, 'VFD ramps (0.5 s: ' + half + ')');
@@ -44,6 +44,63 @@ const I = (sim, t) => sim.I[t];
   ok(I(sim, 'MOT1_Code') === 2 || I(sim, 'MOT1_Code') === 1, 'overload trips (code ' + I(sim, 'MOT1_Code') + ')');
   run(sim, 600); sim.Q.MOT1_Reset = true; run(sim, 0.1); sim.Q.MOT1_Reset = false; run(sim, 0.1);
   ok(!I(sim, 'MOT1_Fault'), 'reset after cooling clears the fault');
+}
+{ // control modes: V/f slips with the load, vector control holds the speed, torque control follows TrqSet
+  const mot = (ctl, extra) => Object.assign({ id: 'MOT1', type: 'drive', x: 300, y: 300, drive: 'vfd', ctl, rpm: 1450, amps: 10, ramp: 1, load: 100, mon: true, tool: 'pulley', label: 'M' }, extra || {});
+  const at = (ctl, extra, f) => { const sim = new PB.Sim(mk([mot(ctl, extra)]), 3); sim.mode = 'plc'; sim.Q.MOT1_Run = true; sim.Q.MOT1_Speed = 27648; if (f) f(sim); run(sim, 4); return sim; };
+  const vf = at('vf'), sl = at('slvc'), vc = at('vc', { enc: true });
+  const sv = I(vf, 'MOT1_SpdAct'), ss = I(sl, 'MOT1_SpdAct'), sc = I(vc, 'MOT1_SpdAct');
+  ok(sv < 27648 * 0.985 && sv > 27648 * 0.95, 'V/f: speed drops about 3 % at rated load: ' + sv);
+  ok(ss > 27648 * 0.99 && ss < sc + 1, 'sensorless vector: almost exact: ' + ss);
+  ok(Math.abs(sc - 27648) <= 3, 'vector with encoder: exact: ' + sc);
+  ok(Math.abs(I(vc, 'MOT1_TrqAct') - 1000) < 30, 'TrqAct 100 % at rated load: ' + I(vc, 'MOT1_TrqAct'));
+  /* a load step: V/f sags more and recovers slower than vector control */
+  const step = (ctl, extra) => { const sim = at(ctl, extra); sim.scene.els[0].load = 150; let lo = 1e9; run(sim, 1, (x) => { lo = Math.min(lo, x.I.MOT1_SpdAct); }); return { lo, end: x0(sim) }; }, x0 = (sim) => sim.I.MOT1_SpdAct;
+  const a = step('vf'), b = step('vc', { enc: true });
+  ok(a.lo < b.lo - 200 && Math.abs(b.end - 27648) <= 3, `load step 100 -> 150 %: V/f down to ${a.lo}, vector down to ${b.lo}, back to ${b.end}`);
+  /* torque control: the speed rises until the speed limit; with a light load the limit holds it */
+  const t = at('trq', { load: 20, tool: 'pulley' }, (x) => { x.Q.MOT1_TrqSet = 600; x.Q.MOT1_Speed = 13824; });
+  ok(Math.abs(I(t, 'MOT1_SpdAct') - 13824) < 60, 'torque control: held at the 50 % speed limit: ' + I(t, 'MOT1_SpdAct'));
+  const t2 = at('trq', { load: 80, tool: 'fan' }, (x) => { x.Q.MOT1_TrqSet = 500; });
+  const s2 = I(t2, 'MOT1_SpdAct');
+  ok(s2 > 27648 * 0.6 && s2 < 27648 * 0.85 && Math.abs(I(t2, 'MOT1_TrqAct') - 500) < 10, 'torque 50 % on a fan load: the fan finds its own speed ' + s2 + ', TrqAct ' + I(t2, 'MOT1_TrqAct'));
+  ok(PB.sigs(mot('trq')).some((x) => x.n === 'TrqSet') && !PB.sigs(mot('vf')).some((x) => x.n === 'TrqSet'), 'TrqSet only in torque control');
+  /* the PLC picks the mode */
+  const p = at('plc', { enc: true }, (x) => { x.Q.MOT1_Mode = 0; });
+  const p0 = I(p, 'MOT1_SpdAct'); p.Q.MOT1_Mode = 2; run(p, 2);
+  ok(p0 < 27648 * 0.985 && Math.abs(I(p, 'MOT1_SpdAct') - 27648) <= 3, `Mode 0 (V/f) ${p0}, Mode 2 (vector) ${I(p, 'MOT1_SpdAct')}`);
+  /* vector control with an encoder that fails: fault 4, a reset does not clear it */
+  const e = at('vc', { enc: true, wear: 'encoder', load: 50 }); run(e, 62);
+  ok(I(e, 'MOT1_Fault') && I(e, 'MOT1_Code') === 4, 'encoder failure in vector control: fault 4');
+  e.Q.MOT1_Reset = true; run(e, 0.1); e.Q.MOT1_Reset = false; run(e, 0.1);
+  ok(I(e, 'MOT1_Code') === 4, 'fault 4 stays while the encoder is broken');
+  /* V/f with a load above the pull-out torque: the motor stalls on the current limit and trips with overcurrent */
+  const st = at('vf', { load: 240 }); run(st, 3);
+  ok(I(st, 'MOT1_Code') === 1, 'V/f stall at 240 % load: overcurrent fault (code ' + I(st, 'MOT1_Code') + ')');
+  const vs = at('vc', { enc: true, load: 180 });
+  ok(Math.abs(I(vs, 'MOT1_SpdAct') - 27648) <= 3 && !I(vs, 'MOT1_Fault'), 'vector control carries 180 % load: ' + I(vs, 'MOT1_SpdAct'));
+  /* checks from the review (Antigravity): long steps, low speed, reverse, braking, Mode switch after fault 4 */
+  const runS = (sim, secs, h) => { for (let i = 0; i < secs / h; i++) sim.step(h); };
+  { const d2 = new PB.Sim(mk([{ id: 'MOT1', type: 'drive', x: 0, y: 0, drive: 'dol', rpm: 1450, amps: 10, load: 60, mon: true, tool: 'none' }]), 3);
+    d2.mode = 'plc'; d2.Q.MOT1_Run = true; runS(d2, 3, 0.05); const a1 = d2.I.MOT1_TrqAct === undefined ? 0 : 0; const s1 = d2.es.MOT1.spd; runS(d2, 0.05, 0.05); const s2 = d2.es.MOT1.spd;
+    ok(Math.abs(s1 - s2) < 0.002 && s1 > 0.95 && s1 < 1, 'DOL steady with 50 ms steps: ' + s1.toFixed(4) + ' -> ' + s2.toFixed(4) + a1); }
+  { const lo = at('vf', { load: 150, ramp: 2 }, (x) => { x.Q.MOT1_Speed = 300; }); let neg = false; run(lo, 2, (x) => { if (x.es.MOT1.spd < -1e-6) neg = true; });
+    ok(!neg && lo.es.MOT1.spd >= 0, 'V/f at 1 % speed with a heavy load does not run backwards'); }
+  { const rv = at('trq', { rev: true, load: 20 }, (x) => { x.Q.MOT1_TrqSet = 800; x.Q.MOT1_Speed = 20000; }); let jump = 0, last = rv.es.MOT1.spd;
+    rv.Q.MOT1_Rev = true; run(rv, 4, (x) => { jump = Math.max(jump, Math.abs(x.es.MOT1.spd - last)); last = x.es.MOT1.spd; });
+    ok(jump < 0.05 && rv.I.MOT1_SpdAct > 19000 && rv.es.MOT1.spd < 0, `torque control reverses smoothly (largest step ${jump.toFixed(3)}), now at ${rv.I.MOT1_SpdAct} backwards`); }
+  { const br = at('vc', { enc: true, load: 5, tool: 'pulley', ramp: 0.5 }); br.Q.MOT1_Run = false; let t = 0; run(br, 6, (x) => { if (x.es.MOT1.spd > 0.02) t += 1 / 60; });
+    ok(t > 1 && t < 4, 'no brake resistor: a light load stops in ' + t.toFixed(1) + ' s instead of the 0.5 s ramp');
+    const bk = at('vc', { enc: true, load: 5, tool: 'pulley', ramp: 0.5, brake: true }); bk.Q.MOT1_Run = false; let t2 = 0; run(bk, 6, (x) => { if (x.es.MOT1.spd > 0.02) t2 += 1 / 60; });
+    ok(t2 < 0.8, 'with a brake resistor it follows the ramp: ' + t2.toFixed(2) + ' s'); }
+  { const m = at('plc', { enc: true, wear: 'encoder', load: 50 }, (x) => { x.Q.MOT1_Mode = 2; }); run(m, 62);
+    ok(m.I.MOT1_Code === 4, 'Mode 2 with a broken encoder: fault 4');
+    m.Q.MOT1_Mode = 1; m.Q.MOT1_Reset = true; run(m, 0.1); m.Q.MOT1_Reset = false; run(m, 3);
+    ok(!m.I.MOT1_Fault && m.I.MOT1_SpdAct > 27000, 'switched to Mode 1 (sensorless), reset: runs again at ' + m.I.MOT1_SpdAct); }
+  /* a contactor start takes several times the rated current */
+  const d = new PB.Sim(mk([{ id: 'MOT1', type: 'drive', x: 300, y: 300, drive: 'dol', rpm: 1450, amps: 10, load: 60, mon: true, tool: 'fan' }]), 3);
+  d.mode = 'plc'; d.Q.MOT1_Run = true; let pk = 0; run(d, 3, (x) => { pk = Math.max(pk, x.I.MOT1_Current); });
+  ok(pk > 400 && !I(d, 'MOT1_Trip') && I(d, 'MOT1_Current') < 150, 'DOL start current peak ' + pk / 10 + ' A, running ' + I(d, 'MOT1_Current') / 10 + ' A, no trip');
 }
 { // DOL starter
   const sim = new PB.Sim(mk([{ id: 'MOT1', type: 'drive', x: 300, y: 300, drive: 'dol', rev: true, rpm: 1450, amps: 7.5, load: 60, mon: false }]), 3);
@@ -78,10 +135,10 @@ const I = (sim, t) => sim.I[t];
   ok(j.I.AX1_Code === 3 && Math.abs(j.I.AX1_PosAct - 24000) < 50, 'jam: following error at 240 mm (' + j.I.AX1_PosAct + ')');
 }
 { // built-in logic runs both
-  const sim = new PB.Sim(mk([{ id: 'MOT1', type: 'drive', x: 300, y: 300, drive: 'vfd', rpm: 1450, amps: 7.5, ramp: 1, load: 60, mon: true, dsp: 75 },
+  const sim = new PB.Sim(mk([{ id: 'MOT1', type: 'drive', x: 300, y: 300, drive: 'vfd', ctl: 'slvc', rpm: 1450, amps: 7.5, ramp: 1, load: 60, mon: true, dsp: 75 },
     { id: 'AX1', type: 'axis', x: 200, y: 500, a: 0, len: 400, vmax: 250, acc: 1000 }]), 3);
   const seen = new Set(); run(sim, 12, (s) => seen.add(Math.round(s.I.AX1_PosAct / 1000)));
-  ok(Math.abs(sim.I.MOT1_SpdAct - 20736) < 50, 'demo: motor at 75 %');
+  ok(Math.abs(sim.I.MOT1_SpdAct - 20736) < 120, 'demo: motor at 75 % (sensorless vector, 0.4 % error at load): ' + sim.I.MOT1_SpdAct);
   ok(seen.has(8) && seen.has(32), 'demo: axis moves between 80 mm and 320 mm');
 }
 { // conveyor on a frequency converter: products move at the set speed

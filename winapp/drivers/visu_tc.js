@@ -5,7 +5,7 @@ const numFmt = (t) => (t === 'Real' ? '%.2f' : t === 'Word' || t === 'DWord' ? '
 const itemFmt = (it) => {
   const m = /^\{(?:F(\d)|I)\}\s*(.*)$/.exec((it.p && it.p.OutputFormat) || '');
   if (!m) return numFmt(it.vt);
-  const base = it.vt === 'Real' ? '%.' + (m[1] || '0') + 'f' : numFmt(it.vt), unit = it.scripts ? '' : m[2].replace(/%/g, '%%');
+  const base = it.vt === 'Real' ? '%.' + (m[1] || '0') + 'f' : numFmt(it.vt), unit = it.scripts && !it.keepUnit ? '' : m[2].replace(/%/g, '%%');
   return base + (unit ? ' ' + unit : '');
 };
 /* Builds the element list of a TwinCAT 3 PLC visualization (.TcVIS) from Plant Builder's screen spec
@@ -72,7 +72,7 @@ class Builder {
     let s = this.base('VisuFbElemSimple', x, y, w, h);
     s = set(s, 564465120, str(o.shape || 'VISU_ST_RECTANGLE'));
     s = set(s, 2812299069, col(o.fill || '#ffffff')); s = set(s, 494569607, col(o.frame || o.fill || '#000000'));
-    s = set(s, 493260384, col(o.onFill || o.fill || '#ffffff')); s = set(s, 135947015, col(o.frame || o.fill || '#000000'));
+    s = set(s, 493260384, col(o.onFill || o.fill || '#ffffff')); s = set(s, 135947015, col(o.onFrame || o.frame || o.fill || '#000000'));
     s = set(s, 1999528970, str(o.toggle || ''));
     if (o.text != null && o.text !== '') { s = set(s, 390574330, str(o.text)); s = set(s, 823443203, this.tid(o.text)); }
     if (o.textVar) s = set(s, 2477733581, str(o.textVar));
@@ -99,12 +99,13 @@ function build(spec, opt) {
   const v = (tag) => (/^HMI_/.test(tag) ? opt.hmi : opt.io) + '.' + tag;
   for (const it of spec.items) {
     const p = it.p || {};
-    if (it.t === 'Rectangle') b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#eef1f4', frame: p.BackColor || '#eef1f4' });
+    if (it.t === 'Rectangle' && it.level) b.rect(p.Left, p.Top, p.Width, p.Height, { fill: it.level.off, onFill: it.level.on, frame: it.level.off, onFrame: it.level.on, toggle: v(it.level.tag) + ' >= ' + it.level.thr });
+    else if (it.t === 'Rectangle') b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#eef1f4', frame: p.BackColor || '#eef1f4' });
     else if (it.t === 'Text') b.rect(p.Left, p.Top, p.Width, p.Height, { fill: '#eef1f4', frame: '#eef1f4', text: it.text, color: p.ForeColor, size: p['Font.Size'], align: 'LEFT' });
     else if (it.t === 'GraphicView') { const img = (spec.graphics || []).find((g) => g.name === p.Graphic); if (img) { if (images.indexOf(img.name) < 0) images.push(img.name); b.image(p.Left, p.Top, p.Width, p.Height, opt.pool + '.' + img.name); } }
     else if (it.t === 'Button' && it.tap) { b.button(p.Left, p.Top, p.Width, p.Height, it.text, v(it.tap)); if (hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
     else if (it.t === 'Circle' && it.lamp) b.rect(p.CenterX - p.Radius, p.CenterY - p.Radius, 2 * p.Radius, 2 * p.Radius, { shape: 'VISU_ST_CIRCLE', fill: p.BackColor || '#90a4ae', onFill: it.lamp.on, frame: '#263238', toggle: v(it.lamp.tag) });
-    else if (it.t === 'IOField' && it.value) b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value), size: p['Font.Size'] || 10 });
+    else if (it.t === 'IOField' && it.value) b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value) + (it.div ? ' / ' + it.div : ''), size: p['Font.Size'] || 10 });
   }
   return { fragment: b.els.join('\n'), count: b.n, texts: b.texts, images, hmiVars };
 }
@@ -117,12 +118,13 @@ function plain(spec, opt) {
   for (const it of spec.items) {
     const p = it.p || {};
     const box = { x: R(p.Left || 0), y: R(p.Top || 0), w: Math.max(2, R(p.Width || 2)), h: Math.max(2, R(p.Height || 2)) };
-    if (it.t === 'Rectangle') out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#eef1f4' }, box));
+    if (it.t === 'Rectangle' && it.level) out.push(Object.assign({ kind: 'rect', fill: it.level.off, frame: it.level.off, onFill: it.level.on, onFrame: it.level.on, toggle: v(it.level.tag) + ' >= ' + it.level.thr }, box));
+    else if (it.t === 'Rectangle') out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#eef1f4' }, box));
     else if (it.t === 'Text') out.push(Object.assign({ kind: 'rect', transparent: true, fill: '#eef1f4', text: it.text, color: p.ForeColor || '#37474f', size: p['Font.Size'], align: 'LEFT' }, box));
     else if (it.t === 'GraphicView') { const g = (spec.graphics || []).find((x) => x.name === p.Graphic); if (g) { if (images.indexOf(g.name) < 0) images.push(g.name); out.push(Object.assign({ kind: 'image', image: g.name }, box)); } }
     else if (it.t === 'Button' && it.tap) { out.push(Object.assign({ kind: 'button', text: it.text, tap: v(it.tap) }, box)); if (hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
     else if (it.t === 'Circle' && it.lamp) out.push({ kind: 'circle', x: R(p.CenterX - p.Radius), y: R(p.CenterY - p.Radius), w: 2 * p.Radius, h: 2 * p.Radius, fill: p.BackColor || '#90a4ae', frame: '#263238', onFill: it.lamp.on, toggle: v(it.lamp.tag) });
-    else if (it.t === 'IOField' && it.value) out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value), size: p['Font.Size'] || 10 }, box));
+    else if (it.t === 'IOField' && it.value) out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value) + (it.div ? ' / ' + it.div : ''), size: p['Font.Size'] || 10 }, box));
   }
   return { elements: out, images, hmiVars };
 }

@@ -1,343 +1,273 @@
 {
  "results": [
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "-",
    "what": "connected, Logic = PLC",
    "ok": true,
    "detail": "Modbus server ready: waiting for the PLC (Modbus client) to connect to this PC, port 1502. / mode plc"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "-",
-   "what": "all 52 signals have their own Modbus number",
+   "what": "all 56 signals have their own Modbus number",
    "ok": true,
    "detail": "0 clashes"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "-",
    "what": "test PLC polls Plant Builder",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "-",
    "what": "Plant Builder sees the PLC polling",
    "ok": true,
-   "detail": "Connected. PLC polling (127.0.0.1:49996)."
+   "detail": "Connected. PLC polling (127.0.0.1:50664)."
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "-",
-   "what": "A: all 35 inputs (sensor -> PLC), 3 patterns",
+   "what": "A: all 37 inputs (sensor -> PLC), 3 patterns",
    "ok": true,
    "detail": "0 wrong"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "-",
-   "what": "A: all 17 outputs (PLC -> actuator), 3 patterns",
+   "what": "A: all 19 outputs (PLC -> actuator), 3 patterns",
    "ok": true,
    "detail": "0 wrong"
   },
   {
-   "scene": "food",
-   "el": "TK1",
-   "what": "95 %: Lvl ~ 26266, LSH 1, LSL 0",
-   "ok": true,
-   "detail": "Lvl 26266 LSH true LSL false"
-  },
-  {
-   "scene": "food",
-   "el": "TK1",
-   "what": "50 %: Lvl ~ 13824, LSH 0, LSL 0",
-   "ok": true,
-   "detail": "Lvl 13824 LSH false LSL false"
-  },
-  {
-   "scene": "food",
-   "el": "TK1",
-   "what": "5 %: Lvl ~ 1382, LSH 0, LSL 1",
-   "ok": true,
-   "detail": "Lvl 1382 LSH false LSL true"
-  },
-  {
-   "scene": "food",
-   "el": "TK1",
-   "what": "Heat = 1: the liquid warms up",
-   "ok": true,
-   "detail": "21.0 -> 63.0 °C"
-  },
-  {
-   "scene": "food",
-   "el": "TT1",
-   "what": "Val = plant value (temp, s7)",
-   "ok": true,
-   "detail": "PLC 9544 plant 9474"
-  },
-  {
-   "scene": "food",
-   "el": "TT1",
-   "what": "Val follows the plant: 9474 -> 12716",
-   "ok": true,
-   "detail": "PLC 12599"
-  },
-  {
-   "scene": "food",
-   "el": "LT2",
-   "what": "Val = plant value (level, s7)",
-   "ok": true,
-   "detail": "PLC 1382 plant 1382"
-  },
-  {
-   "scene": "food",
-   "el": "LT2",
-   "what": "Val follows the plant: 1382 -> 22118",
-   "ok": true,
-   "detail": "PLC 22118"
-  },
-  {
-   "scene": "food",
-   "el": "MOT1",
-   "what": "Run = 1: motor turns (Running = 1)",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "food",
-   "el": "MOT1",
-   "what": "Speed = 50 %: SpdAct goes to 50 %",
-   "ok": true,
-   "detail": "SpdAct 13821"
-  },
-  {
-   "scene": "food",
-   "el": "MOT1",
-   "what": "Current > 0 while running",
-   "ok": true,
-   "detail": "120"
-  },
-  {
-   "scene": "food",
-   "el": "MOT1",
-   "what": "Run = 0: stops",
-   "ok": true,
-   "detail": "false"
-  },
-  {
-   "scene": "food",
+   "scene": "drives",
    "el": "SRC1",
    "what": "feeds products (no PLC signal)",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "CV1",
    "what": "Speed = 100 %: SpdAct 100 %",
    "ok": true,
    "detail": "SpdAct 27648"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "CV1",
    "what": "Run = 1: belt and product move",
    "ok": true,
-   "detail": "off 769->1444, s 5->0 on CV2"
+   "detail": "off 757->1505, s 5->left through the exit"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "CV1",
    "what": "Run = 0: product stands still",
    "ok": true,
-   "detail": "0.3 0.3"
+   "detail": ""
   },
   {
-   "scene": "food",
-   "el": "DOS1",
-   "what": "Stop = 1: the product stops at the station, Present = 1",
-   "ok": true,
-   "detail": "s 140.0 station 140.0 Present true"
-  },
-  {
-   "scene": "food",
-   "el": "DOS1",
-   "what": "Dose = 1: works the product, Full = 1, stage 3",
-   "ok": true,
-   "detail": "Full true stage 3"
-  },
-  {
-   "scene": "food",
-   "el": "SE1",
-   "what": "Stop = 1: the product stops at the station, Present = 1",
-   "ok": true,
-   "detail": "s 320.0 station 320.0 Present true"
-  },
-  {
-   "scene": "food",
-   "el": "SE1",
-   "what": "Seal = 1: works the product, Done = 1, stage 4",
-   "ok": true,
-   "detail": "Done true stage 4"
-  },
-  {
-   "scene": "food",
-   "el": "CV2",
-   "what": "Run = 1: belt and product move",
-   "ok": true,
-   "detail": "off 41->361, s 5->325 on CV2"
-  },
-  {
-   "scene": "food",
-   "el": "CV2",
-   "what": "Run = 0: product stands still",
-   "ok": true,
-   "detail": "357.0 357.0"
-  },
-  {
-   "scene": "food",
-   "el": "PSH1",
-   "what": "Present = 1 and Bad = 1 for a bad product",
-   "ok": true,
-   "detail": "true true"
-  },
-  {
-   "scene": "food",
-   "el": "PSH1",
-   "what": "Push = 1: extends (Ext = 1) and pushes the product off",
-   "ok": true,
-   "detail": "Ext true, product null, rej 0->1"
-  },
-  {
-   "scene": "food",
-   "el": "PSH1",
-   "what": "Push = 0: back (Ret = 1)",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "food",
-   "el": "WS1",
-   "what": "Out with a bottle in front = true (PLC reads it)",
-   "ok": true,
-   "detail": "PLC true"
-  },
-  {
-   "scene": "food",
-   "el": "WS1",
-   "what": "W with a bottle in front = 9692 (PLC reads it)",
-   "ok": true,
-   "detail": "PLC 9709"
-  },
-  {
-   "scene": "food",
-   "el": "WS1",
-   "what": "Out = true when a product is there",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "food",
-   "el": "WS1",
-   "what": "Out = false when it is gone",
-   "ok": true,
-   "detail": "false"
-  },
-  {
-   "scene": "food",
-   "el": "WS1",
-   "what": "W = 0 empty, > 0 with a full product",
-   "ok": true,
-   "detail": "0 -> 23446"
-  },
-  {
-   "scene": "food",
-   "el": "PR1",
-   "what": "Stop = 1: the product stops at the station, Present = 1",
-   "ok": true,
-   "detail": "s 460.0 station 460.0 Present true"
-  },
-  {
-   "scene": "food",
-   "el": "PR1",
-   "what": "Print = 1: works the product, Done = 1, stage 5",
-   "ok": true,
-   "detail": "Done true stage 5"
-  },
-  {
-   "scene": "food",
+   "scene": "drives",
    "el": "EX1",
    "what": "takes products off the last belt",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "food",
+   "scene": "drives",
+   "el": "PE1",
+   "what": "Out with a carton in front = true (PLC reads it)",
+   "ok": true,
+   "detail": "PLC true"
+  },
+  {
+   "scene": "drives",
+   "el": "PE1",
+   "what": "Out = true when a product is there",
+   "ok": true,
+   "detail": "true"
+  },
+  {
+   "scene": "drives",
+   "el": "PE1",
+   "what": "Out = false when it is gone",
+   "ok": true,
+   "detail": "false"
+  },
+  {
+   "scene": "drives",
+   "el": "MOT1",
+   "what": "Run = 1: motor turns (Running = 1)",
+   "ok": true,
+   "detail": "true"
+  },
+  {
+   "scene": "drives",
+   "el": "MOT1",
+   "what": "Speed = 50 %: SpdAct goes to 50 %",
+   "ok": true,
+   "detail": "SpdAct 13823"
+  },
+  {
+   "scene": "drives",
+   "el": "MOT1",
+   "what": "Current > 0 while running",
+   "ok": true,
+   "detail": "72"
+  },
+  {
+   "scene": "drives",
+   "el": "MOT1",
+   "what": "encoder counts",
+   "ok": true,
+   "detail": "42789 -> 240762"
+  },
+  {
+   "scene": "drives",
+   "el": "MOT1",
+   "what": "Run = 0: stops",
+   "ok": true,
+   "detail": "false"
+  },
+  {
+   "scene": "drives",
+   "el": "MOT2",
+   "what": "Run = 1: motor turns (FB = 1)",
+   "ok": true,
+   "detail": "true"
+  },
+  {
+   "scene": "drives",
+   "el": "MOT2",
+   "what": "Current > 0 while running",
+   "ok": true,
+   "detail": "137"
+  },
+  {
+   "scene": "drives",
+   "el": "MOT2",
+   "what": "Run = 0: stops",
+   "ok": true,
+   "detail": "false"
+  },
+  {
+   "scene": "drives",
+   "el": "AX1",
+   "what": "Enable = 1: Ready",
+   "ok": true,
+   "detail": "true"
+  },
+  {
+   "scene": "drives",
+   "el": "AX1",
+   "what": "Home: Homed = 1 at 0",
+   "ok": true,
+   "detail": "true"
+  },
+  {
+   "scene": "drives",
+   "el": "AX1",
+   "what": "Start: moves to PosSet 300 mm",
+   "ok": true,
+   "detail": "PosAct 30000"
+  },
+  {
+   "scene": "drives",
+   "el": "AX1",
+   "what": "InPos = 1 at the target",
+   "ok": true,
+   "detail": "true"
+  },
+  {
+   "scene": "drives",
    "el": "D1",
-   "what": "shows TT1_Val scaled: raw 13824 -> 75 °C",
+   "what": "shows CV1_SpdAct scaled: raw 13824 -> 50 %",
+   "ok": true,
+   "detail": "50"
+  },
+  {
+   "scene": "drives",
+   "el": "D2",
+   "what": "shows MOT1_SpdAct scaled: raw 13824 -> 725 rpm",
+   "ok": true,
+   "detail": "725"
+  },
+  {
+   "scene": "drives",
+   "el": "D3",
+   "what": "shows MOT1_Vib scaled: raw 5 -> 0.5 mm/s",
+   "ok": true,
+   "detail": "0.5"
+  },
+  {
+   "scene": "drives",
+   "el": "D4",
+   "what": "shows AX1_PosAct scaled: raw 50 -> 0.5 mm",
+   "ok": true,
+   "detail": "0.5"
+  },
+  {
+   "scene": "drives",
+   "el": "D5",
+   "what": "shows MOT1_Temp scaled: raw 75 -> 75 °C",
    "ok": true,
    "detail": "75"
   },
   {
-   "scene": "food",
-   "el": "D2",
-   "what": "shows WS1_W scaled: raw 13824 -> 500 g",
-   "ok": true,
-   "detail": "500"
-  },
-  {
-   "scene": "food",
+   "scene": "drives",
    "el": "AL1",
-   "what": "alarm follows MD1_Out: active and unacknowledged",
+   "what": "alarm follows MOT1_Fault: active and unacknowledged",
    "ok": true,
    "detail": "act true unack true"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "AL1",
    "what": "ACK button: Ack = 1 to the PLC, alarm acknowledged",
    "ok": true,
    "detail": "Ack true unack false"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "OP1",
    "what": "START: Start = 1 while pressed (NO)",
    "ok": true,
    "detail": "true false"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "OP1",
    "what": "STOP: Stop = 0 while pressed (NC)",
    "ok": true,
    "detail": "false true"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "OP1",
    "what": "E-STOP: EStop = 0 latched, 1 released (NC)",
    "ok": true,
    "detail": "false true"
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "LT1",
    "what": "R from the PLC shows on the element",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "LT1",
    "what": "Y from the PLC shows on the element",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "food",
+   "scene": "drives",
    "el": "LT1",
    "what": "G from the PLC shows on the element",
    "ok": true,

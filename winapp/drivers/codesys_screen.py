@@ -166,7 +166,7 @@ def fast_elements(proj, visu, els):
                     if el.get('toggle'):
                         _pset(cr, 'ToggleColorExpression', el['toggle'])
                         _pset(cr, 'ColorAlarm', color(el['onFill']))
-                        _pset(cr, 'FrameColorAlarm', color(el.get('frame') or el['onFill']))
+                        _pset(cr, 'FrameColorAlarm', color(el.get('onFrame') or el.get('frame') or el['onFill']))
                     if el.get('textVar'):
                         _pset(cr, 'TextVariableExpression', el['textVar'])
                 elem = cr.CreateVisualElement(label)
@@ -256,7 +256,7 @@ def main():
                 for k in ('toggle', 'textVar'):
                     v = el.get(k) or ''
                     if v.startswith(job.get('io', 'PlantIO') + '.'):
-                        n = v.split('.', 1)[1]
+                        n = re.match(r'\w*', v.split('.', 1)[1]).group(0)
                         if n not in have and n not in need:
                             need.append(n)
             if need:
@@ -339,7 +339,7 @@ def main():
         if el.get('toggle'):
             setp(e, label, ['Color variables.Toggle color'], el['toggle'])
             setp(e, label, ['Colors.Alarm state.Fill color'], color(el['onFill']))
-            setp(e, label, ['Colors.Alarm state.Frame color'], color(el.get('frame') or el['onFill']))
+            setp(e, label, ['Colors.Alarm state.Frame color'], color(el.get('onFrame') or el.get('frame') or el['onFill']))
     log('Screen %s: %d of %d elements' % (name, made, len(els)))
     return True
 

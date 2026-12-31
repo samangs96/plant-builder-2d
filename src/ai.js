@@ -70,6 +70,8 @@ function observe(sim, dt) {
     }
     const risk = Math.max(x.vib / LIM.vib, (x.T - 25) / (LIM.T - 25), x.cur / 2.2, M.learned ? z / 12 : 0);
     M.z = z; M.rul = rul; M.health = Math.round(100 * (1 - clamp(risk, 0, 1)));
+    /* a tripped drive is not healthy even when it has cooled down: a broken bearing worst, a trip that a reset clears less */
+    if (e.code) M.health = Math.min(M.health, e.code === 3 || e.code === 4 ? 10 : 40);
     M.alarm = !!e.code || x.vib >= LIM.vib || x.T >= LIM.T;
     M.warn = M.alarm || (M.learned && z > 4) || rul < 30 || x.vib > LIM.warnVib || x.T > LIM.warnT;
     if (e.code) why.unshift(faultText(d, e.code));
@@ -92,7 +94,7 @@ const DRV_FAULT = {
   1: ['overcurrent', 'The motor took more than 2.2 x rated current for a second: blocked or overloaded machine, or a too short ramp.', 'Check the mechanics and the load, make the ramp longer, then reset the fault.'],
   2: ['motor overtemperature', 'The winding passed 140 °C: overload for a long time, poor cooling, or running slowly with a high load.', 'Let it cool below 110 °C, reduce the load, then reset.'],
   3: ['bearing damage', 'Vibration grew until the bearing failed. A reset does not help.', 'Replace the bearing (Reset of the plant), and use the vibration trend to plan this before it fails.'],
-  4: ['encoder', 'The encoder signal is missing.', 'Check the encoder cable and the encoder.'],
+  4: ['encoder', 'The encoder signal is missing; vector control with encoder cannot run without it. A reset does not help while the encoder is broken.', 'Check the encoder cable, the shield and the encoder; to keep running meanwhile, switch the drive to sensorless vector or V/f.'],
 };
 const AX_FAULT = {
   1: ['target outside the stroke', 'PosSet was outside 0..length.', 'Limit PosSet in your program, then reset.'],
@@ -319,7 +321,7 @@ function report(rep, sim) {
 /* ---------- state summary for the cloud assistant ---------- */
 function snapshot(sim) {
   const s = { plant: sim.scene.name, logic: sim.mode, time_s: Math.round(sim.t), stats: sim.stats, motors: [], axes: [], findings: diagnose(sim).slice(0, 20) };
-  for (const d of sim.drives || []) { const e = sim.es[d.id], M = sim.ai && sim.ai.mon[d.id]; s.motors.push({ id: d.id, name: d.label, type: d.drive, rpm: Math.round(Math.abs(e.spd || 0) * (d.rpm || 1450)), current_A: +fx(e.cur || 0, 1), temp_C: Math.round(e.T || 25), vib_mm_s: +fx(e.vib || 0, 2), fault: e.code || 0, health: M ? M.health : null, rul_min: M ? M.rul : null }); }
+  for (const d of sim.drives || []) { const e = sim.es[d.id], M = sim.ai && sim.ai.mon[d.id]; s.motors.push({ id: d.id, name: d.label, type: d.drive, control: d.drive === 'dol' ? 'contactor' : e.ctl || d.ctl || 'vf', rpm: Math.round(Math.abs(e.spd || 0) * (d.rpm || 1450)), torque_pct: Math.round((e.trq || 0) * 100), current_A: +fx(e.cur || 0, 1), temp_C: Math.round(e.T || 25), vib_mm_s: +fx(e.vib || 0, 2), fault: e.code || 0, health: M ? M.health : null, rul_min: M ? M.rul : null }); }
   for (const x of sim.axes || []) { const e = sim.es[x.id]; s.axes.push({ id: x.id, pos_mm: +fx(e.ap || 0, 2), homed: !!e.homed, busy: !!e.mode, fault: e.code || 0 }); }
   return s;
 }
