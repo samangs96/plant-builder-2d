@@ -285,7 +285,28 @@ def main():
     old = find(app, name)
     if old is not None:
         old.remove()
-    visu = app.create_visualobject(name)
+    # an open editor of the old screen can keep its id alive for a moment: try again, as a second run does
+    visu = None
+    for attempt in range(4):
+        try:
+            visu = app.create_visualobject(name)
+            break
+        except Exception as ex:
+            if attempt == 3:
+                raise
+            log('Screen %s: CODESYS was not ready (%s), trying again' % (name, text(ex)[:80]))
+            try:
+                system.process_events()
+            except Exception:
+                pass
+            import time
+            time.sleep(1.0)
+            old = find(app, name)
+            if old is not None:
+                try:
+                    old.remove()
+                except Exception:
+                    pass
     els = job['elements']
     for el in els:
         el['pool'] = pool_name
