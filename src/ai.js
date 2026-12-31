@@ -39,7 +39,9 @@ function observe(sim, dt) {
     const step = M.acc; M.acc = 0;
     const s = Math.abs(e.spd || 0), run = s > 0.05, In = d.amps || 7.5;
     const x = { vib: e.vib || 0, T: e.T == null ? 25 : e.T, cur: (e.cur || 0) / In };
-    if (run) M.hist.push({ t: A.t, vib: x.vib, T: x.T });
+    /* the trend only on a steady speed: a start or a new set point changes vibration and heat without wear */
+    if (M.lastS == null || Math.abs(s - M.lastS) > 0.03) { M.hist = []; M.lastS = s; }
+    if (run && M.learned) M.hist.push({ t: A.t, vib: x.vib, T: x.T });
     while (M.hist.length && M.hist[0].t < A.t - 120) M.hist.shift();
     const learnFor = aiLearn(sim, d.id);
     const bin = M.bins[clamp(Math.floor(s * BINS), 0, BINS - 1)];

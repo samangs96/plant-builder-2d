@@ -622,8 +622,8 @@ class Sim {
             if (st.type === 'filler' && st.tank && this.tankFrac(st.tank) != null) {
               const tk = es[st.tank], want = r * (st.vol || 1); if (tk.vol < want) r = tk.vol / (st.vol || 1); tk.vol = Math.max(0, tk.vol - r * (st.vol || 1));
             }
-            const f0 = p.fill; p.fill = Math.min(1, p.fill + r); p.st = Math.min(3, Math.floor(p.fill * 3 + 1e-9));
-            if (f0 < 1 && p.fill >= 1) this.wearDone(st);
+            const s0 = p.st; p.fill = Math.min(1, p.fill + r); p.st = Math.min(3, Math.floor(p.fill * 3 + 1e-9));
+            if (s0 < 3 && p.st >= 3) this.wearDone(st);
           } else if (st.type !== 'sealer' || e.temp >= (st.temp || 180) * 0.9) {
             p.prog += dt / (Math.max(0.1, st.dur || d.dur) * this.wearK(st));
             if (p.prog >= 1) { p.st = OPS[d.op][1]; p.prog = 0; this.wearDone(st); if (st.type === 'printer') { e.ser = (e.ser == null ? (st.start == null ? 1000 : +st.start) - 1 : e.ser) + 1; p.ser = e.ser; } }
