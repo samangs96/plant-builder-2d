@@ -23,6 +23,10 @@ const PRODUCTS = {
   tray:   { code: 5, name: 'Food tray', w: 44, h: 24, ops: ['dose', 'close', 'label'] },
   bag:    { code: 6, name: 'Bag', w: 32, h: 44, ops: ['dose', 'close', 'label'] },
   pallet: { code: 7, name: 'Pallet', w: 66, h: 54, ops: ['load', 'wrap', 'label'] },
+  /* pharma: a glass vial (filled, stoppered and crimped, labeled), a pill bottle and a blister card (tablets counted in, sealed, printed) */
+  vial:   { code: 9, name: 'Vial', w: 16, h: 32, ops: ['fill', 'close', 'label'], liq: '#f48fb1' },
+  pillbottle: { code: 10, name: 'Pill bottle', w: 24, h: 38, ops: ['dose', 'close', 'label'] },
+  blister: { code: 11, name: 'Blister card', w: 46, h: 20, ops: ['dose', 'close', 'label'] },
   /* a long product with its own length (p.len), lying along the belt; a saw cuts it into pieces */
   pipe:   { code: 8, name: 'Pipe', w: 240, h: 14, ops: [], long: true },
 };
@@ -30,10 +34,10 @@ const PTYPES = Object.keys(PRODUCTS);
 const STAGES = ['empty', 'filling 1/3', 'filling 2/3', 'full', 'closed', 'labeled'];
 const OPS = { fill: [0, 3], dose: [0, 3], load: [0, 3], close: [3, 4], wrap: [3, 4], label: [4, 5] };
 /* Weight in grams: container and content when full. A closed product gets 5 g (cap or lid), a label 1 g. */
-const WEIGHT = { bottle: [350, 500], can: [15, 330], jar: [220, 380], carton: [120, 880], tray: [25, 400], bag: [8, 492], pallet: [25000, 24000], pipe: [1200, 0] };
+const WEIGHT = { bottle: [350, 500], can: [15, 330], jar: [220, 380], carton: [120, 880], tray: [25, 400], bag: [8, 492], pallet: [25000, 24000], pipe: [1200, 0], vial: [12, 10], pillbottle: [22, 30], blister: [6, 9] };
 /* Inductive sensors see metal only: cans, and the metal cap or lid of a closed bottle or jar. */
-const METAL = (p) => p.t === 'can' || ((p.t === 'bottle' || p.t === 'jar') && p.st >= 4);
-const SENS = { pe: 1, prox: 1, dist: 1, vision: 1, scale: 1 };
+const METAL = (p) => p.t === 'can' || ((p.t === 'bottle' || p.t === 'jar' || p.t === 'vial') && p.st >= 4) || (p.t === 'blister' && p.st >= 4);
+const SENS = { pe: 1, prox: 1, dist: 1, vision: 1, scale: 1, metal: 1 };
 /* Raw value of an analog input. s7 = 0..27648 for 0..max (overrange up to 32511), tc = Beckhoff 0..32767, eng = the value itself. */
 function anaRaw(v, max, fmt) {
   if (fmt === 'real') return Math.round(v * 100) / 100;
@@ -65,6 +69,10 @@ const ST = {
   wrapper:    { op: 'wrap',  cmd: 'Wrap', done: 'Done', kind: 'prog',  dur: 3 },
   labeler:    { op: 'label', cmd: 'Lab',  done: 'Done', kind: 'prog',  dur: 0.8 },
   pusher:     { op: 'push',  cmd: 'Push', kind: 'push',  dur: 0.25 },
+  /* pharma and food */
+  tabcount:   { op: 'dose',  cmd: 'Count', done: 'Full', kind: 'prog', dur: 2.2 },
+  sealer:     { op: 'close', cmd: 'Seal', done: 'Done', kind: 'prog',  dur: 1.2 },
+  printer:    { op: 'label', cmd: 'Print', done: 'Done', kind: 'prog', dur: 0.5 },
 };
 
 /* A machine the user builds: its motion, drive and what it does to the product decide which station kind it is. */
@@ -105,6 +113,7 @@ const CAT = {
   dist:   { name: 'Distance sensor', pre: 'DS', kind: 'on', def: { sense: 'ultrasonic', out: 'both', mount: 400, range: 600, sp: 300, fmt: 's7', inv: false, fault: 'none' } },
   vision: { name: 'Vision camera', pre: 'CAM', kind: 'on', def: { check: 'good', ptype: 'bottle', trig: 'self', dur: 0.15 } },
   scale:  { name: 'Checkweigher', pre: 'WS', kind: 'on', def: { len: 50, cap: 2000, fmt: 's7', noise: 0, fault: 'none' } },
+  metal:  { name: 'Metal detector / X-ray', pre: 'MD', kind: 'on', def: { kind: 'metal', inv: false, fault: 'none' } },
   filler: { name: 'Filler', pre: 'FIL', kind: 'on', def: { dur: 2.4, stopper: true, tank: '', vol: 1 } },
   doser:  { name: 'Doser', pre: 'DOS', kind: 'on', def: { dur: 2.4, stopper: true } },
   capper: { name: 'Capper / press', pre: 'CAP', kind: 'on', def: { dur: 0.5, stopper: true } },
@@ -112,6 +121,9 @@ const CAT = {
   palletizer: { name: 'Palletizer', pre: 'PAL', kind: 'on', def: { dur: 4.5, stopper: true } },
   wrapper:{ name: 'Wrapper', pre: 'WRP', kind: 'on', def: { dur: 3, stopper: true } },
   pusher: { name: 'Pusher', pre: 'PSH', kind: 'on', def: { dur: 0.25, side: 'R', bin: true } },
+  tabcount: { name: 'Tablet counter', pre: 'TC', kind: 'on', def: { dur: 2.2, stopper: true, tabs: 30 } },
+  sealer: { name: 'Heat sealer', pre: 'SE', kind: 'on', def: { dur: 1.2, stopper: true, temp: 180 } },
+  printer: { name: 'Serial printer', pre: 'PR', kind: 'on', def: { dur: 0.5, stopper: true, start: 1000 } },
   rig:    { name: 'Machine kit', pre: 'MK', kind: 'free', def: { label: 'Mixer', body: 'tank', tool: 'mixer', m_on: true, m_rev: false, x_on: false, xLen: 120, xTime: 3, y_on: false, yLen: 40, yTime: 2, z_on: true, zLen: 50, zTime: 2, apos: false, fmt: 's7', color: '#3949ab' } },
   robot:  { name: 'Robot arm', pre: 'RB', kind: 'free', def: { reach: 160, mode: 'move', from: '', to: '', at: -1, dur: 2.4 } },
   machine: { name: 'Own machine', pre: 'M', kind: 'on', def: { label: 'Press', move: 'down', drive: 'single', time: 0.6, ptime: 2, stroke: 26, effect: 'close', stopper: true, side: 'R', apos: false, body: 'frame', tool: 'ram', color: '#00897b' } },
@@ -168,6 +180,7 @@ function sigsAll(el) {
     i('Ready', 'Camera ready (not inspecting)'); i('OK', 'Last inspection passed'); i('NOK', 'Last inspection failed');
     i('Code', 'Last inspected product: type*10+stage, 0 = none', 'Int');
   }
+  else if (t === 'metal') { i('Out', `${el.kind === 'xray' ? 'X-ray' : 'Metal detector'}: contaminated product in the aperture${el.inv ? ' (NC: 0 = found)' : ''}`); i('Ready', 'Detector ready (self-test passed)'); }
   else if (t === 'scale') { i('Out', 'Product on the scale'); i('W', `Weight, ${fmtDesc(el.fmt, el.cap || 2000, 'g')}`, anaT(el.fmt)); }
   else if (t === 'machine') {
     const d = stDef(el), eff = el.effect || 'none';
@@ -208,6 +221,9 @@ function sigsAll(el) {
       q(d.cmd, d.kind === 'press' ? 'Ram down' : 'Start ' + d.op);
       i('Present', 'Product at station');
       if (d.kind === 'press') { i('Up', 'Ram up limit'); i('Dn', 'Ram down limit'); } else i(d.done, d.op + ' finished');
+      if (t === 'tabcount') i('Count', `Tablets counted into the product at the station (target ${el.tabs || 30})`, 'Int');
+      if (t === 'sealer') i('Temp', `Sealing jaw temperature in °C (set ${el.temp || 180} °C, seals only above ${Math.round((el.temp || 180) * 0.9)} °C)`, 'Int');
+      if (t === 'printer') i('Serial', 'Serial number printed on the last product (track and trace)', 'DInt');
     }
   }
   else if (t === 'robot') {
@@ -596,8 +612,12 @@ class Sim {
               const tk = es[st.tank], want = r * (st.vol || 1); if (tk.vol < want) r = tk.vol / (st.vol || 1); tk.vol = Math.max(0, tk.vol - r * (st.vol || 1));
             }
             p.fill = Math.min(1, p.fill + r); p.st = Math.min(3, Math.floor(p.fill * 3 + 1e-9));
-          } else { p.prog += dt / Math.max(0.1, st.dur || d.dur); if (p.prog >= 1) { p.st = OPS[d.op][1]; p.prog = 0; } }
+          } else if (st.type !== 'sealer' || e.temp >= (st.temp || 180) * 0.9) {
+            p.prog += dt / Math.max(0.1, st.dur || d.dur);
+            if (p.prog >= 1) { p.st = OPS[d.op][1]; p.prog = 0; if (st.type === 'printer') { e.ser = (e.ser == null ? (st.start == null ? 1000 : +st.start) - 1 : e.ser) + 1; p.ser = e.ser; } }
+          }
         }
+        if (st.type === 'tabcount') e.cnt = p ? Math.round(clamp(p.fill || (p.st >= 3 ? 1 : 0), 0, 1) * (st.tabs || 30)) : 0;
         e.done = !!p && doneFor(p, d.op);
       } else if (d.kind === 'press') {
         if (e.pos > 0.95 && p && needs(p, 'close')) p.st = 4;
@@ -648,6 +668,7 @@ class Sim {
         const pw = !el.heat ? 0 : el.hpwr ? clamp((+Q[el.id + '_HeatPwr'] || 0) / RAW, 0, 1) : Q[el.id + '_Heat'] ? 1 : 0, goal = 20 + 75 * pw; e.temp += (goal - e.temp) * Math.min(1, dt / tau);
       }
       else if (el.type === 'pot') { const e = es[el.id]; if (e.pdir) e.pv = clamp(e.pv + e.pdir * dt / 4, 0, 1); }
+      else if (el.type === 'sealer') { const e = es[el.id]; e.temp += ((el.temp || 180) - e.temp) * Math.min(1, dt / 6); } /* heated sealing jaws */
       else if (el.type === 'alarm') {
         const e = es[el.id], on = el.src ? !!this.tagVal(el.src) : !!Q[el.id + '_On'];
         if (on && !e.act) e.unack = true; if (e.ack) e.unack = false; e.act = on;
@@ -809,6 +830,11 @@ class Sim {
         continue;
       }
       const L = a.lane, half = (p) => this.fp(p, a.h) / 2;
+      if (t === 'metal') {
+        let on = false;
+        for (const p of L.prods) if (Math.abs(p.s - a.s) < half(p) + 1 && p.bad) { on = true; break; }
+        e.out = on; continue;
+      }
       if (t === 'pe' || t === 'prox') {
         let on = false;
         for (const p of L.prods) {
@@ -874,7 +900,7 @@ class Sim {
       case 'Out': return this.faultB(el, e, el.type === 'scale' ? e.out : el.inv ? !e.out : e.out);
       case 'Val': return this.faultA(el, e, anaRaw(e.dmm, el.range || 600, el.fmt));
       case 'W': return this.faultA(el, e, anaRaw(e.g, el.cap || 2000, el.fmt));
-      case 'Ready': return !(e.busy > 0);
+      case 'Ready': return el.type === 'metal' ? true : !(e.busy > 0);
       case 'OK': return e.ok; case 'NOK': return e.nok; case 'Code': return e.code;
     }
     return false;
@@ -950,6 +976,9 @@ class Sim {
     }
     if (s.n === 'Enc') { const n = Math.floor(e.enc || 0) % 4294967296; return n >= 2147483648 ? n - 4294967296 : n; }
     if (s.n === 'Cnt') return e.n || 0;
+    if (el.type === 'tabcount' && s.n === 'Count') return e.cnt || 0;
+    if (el.type === 'sealer' && s.n === 'Temp') return Math.round(e.temp == null ? 25 : e.temp);
+    if (el.type === 'printer' && s.n === 'Serial') return e.ser == null ? 0 : e.ser;
     if (el.type === 'asm') return root.PBASM ? root.PBASM.readI(this, el, e, s) : false;
     if (el.type === 'rig') {
       if (s.n === 'M_FB') return !!e.fb;
@@ -1115,11 +1144,12 @@ class Sim {
     if (t === 'dist') return { on: !!e.out, v: e.dmm, bl: e.bl };
     if (t === 'vision') return { busy: e.busy > 0, ok: e.ok, nok: e.nok };
     if (t === 'scale') return { on: !!e.out, g: e.g };
+    if (t === 'metal') return { on: !!e.out };
     if (t === 'machine') return { cmd: e.cmd, pos: e.pos, ang: e.ang, stop: e.stop, n: e.n };
     if (t === 'rig') { const ax = e.ax || {}; return { px: ax.X || 0, py: ax.Y || 0, pz: ax.Z || 0, ang: e.ang || 0, run: !!Q[el.id + '_M_Run'], fb: !!e.fb,
       mX: !!(Q[el.id + '_X_Plus'] || Q[el.id + '_X_Minus']), mY: !!(Q[el.id + '_Y_Plus'] || Q[el.id + '_Y_Minus']), mZ: !!(Q[el.id + '_Z_Plus'] || Q[el.id + '_Z_Minus']) }; }
     if (t === 'asm') return root.PBASM ? root.PBASM.rs(this, el, e) : {};
-    if (ST[t]) return { cmd: e.cmd, pos: e.pos, ang: e.ang, stop: e.stop, fx: e.fx, n: e.n };
+    if (ST[t]) return { cmd: e.cmd, pos: e.pos, ang: e.ang, stop: e.stop, fx: e.fx, n: e.n, ser: e.ser, temp: e.temp, cnt: e.cnt };
     if (t === 'button') return { on: e.on, lamp: !!Q[el.id + '_Lamp'] };
     if (t === 'selector') return { sel: e.sel };
     if (t === 'estop') return { estop: e.estop };

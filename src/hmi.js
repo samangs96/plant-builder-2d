@@ -41,7 +41,7 @@ function framesFor(el, A, ptype) {
   const fr = ART.frames(el); if (DIRECT(el) && el.inv && el.type !== 'scale') fr.reverse(); return fr.length ? fr : [ART.idle(el)];
 }
 /* sensors whose picture follows their own Out bit (on/off), and their analog value for an I/O field */
-const DIRECT = (el) => el.type === 'pe' || el.type === 'prox' || el.type === 'scale' || (el.type === 'dist' && el.out !== 'analog');
+const DIRECT = (el) => el.type === 'pe' || el.type === 'prox' || el.type === 'scale' || el.type === 'metal' || (el.type === 'dist' && el.out !== 'analog');
 /* the Bool tag a lamp-like picture follows */
 const LAMP_TAG = (el) => el.type === 'lamp' ? el.id + '_On' : el.type === 'alarm' ? (el.src || el.id + '_On') : '';
 const ANALOG = (el) => (el.type === 'dist' && el.out !== 'digital' ? el.id + '_Val' : el.type === 'scale' ? el.id + '_W' : el.type === 'vision' ? el.id + '_Code' : '');

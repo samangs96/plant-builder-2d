@@ -49,6 +49,10 @@ const PROPS = {
   doser: [DUR('Dose time (s)'), STOP], capper: [DUR('Stroke time (s)'), STOP], labeler: [DUR('Label time (s)'), STOP],
   palletizer: [DUR('Load time (s)'), STOP], wrapper: [DUR('Wrap time (s)'), STOP],
   pusher: [DUR('Stroke time (s)'), F('side', 'Mounted on', 'sel', ['R', 'L']), F('bin', 'Reject bin', 'bool')],
+  tabcount: [DUR('Count time (s)'), STOP, F('tabs', 'Tablets per product', 'num', 1, 1000, 1)],
+  sealer: [DUR('Seal time (s)'), STOP, F('temp', 'Jaw temperature (°C)', 'num', 60, 300, 5)],
+  printer: [DUR('Print time (s)'), STOP, F('start', 'First serial number', 'num', 0, 2e9, 1)],
+  metal: [F('kind', 'Type', 'sel', ['metal', 'xray'], { metal: 'Metal detector', xray: 'X-ray inspection' }), NC, FAULT],
   robot: [F('mode', 'Job', 'sel', ['move', 'palletize', 'assemble']), F('from', 'Pick from end of', 'ref', 'lane'), F('to', 'Place on', 'ref', 'lane'),
     F('at', 'Place at (px, -1 = nearest)', 'num', -1, 4000, 5), F('reach', 'Reach', 'num', 60, 400, 5), F('dur', 'Cycle time (s)', 'num', 0.5, 30, 0.1)],
   fan: [F('size', 'Size', 'num', 0.5, 3, 0.1)], light: [], panel: [],
@@ -107,8 +111,8 @@ const LBL = { diffuse: 'Diffuse (light back from the product)', retro: 'Retro-re
   self: 'Own trigger (product in view)', ext: 'PLC (Trig signal)',
   move: 'Pick and place', palletize: 'Palletize onto pallet', assemble: 'Assemble a part', R: 'Right', L: 'Left', auto: 'Always on', plc: 'PLC (Feed signal)', fill: 'Fill "to" tank (25–85 %, analog: to the set point)', drain: 'Drain "from" tank (75–15 %, analog: to the set point)', line: 'Run with the line', on: 'Always open/on', off: 'Always closed/off' };
 const mainQ = (el) => (el.type === 'machine' ? PB.stDef(el).cmd : el.type === 'lamp' || (el.type === 'alarm' && !el.src) ? 'On' : MAIN[el.type]);
-const MAIN = { drive: 'Run', axis: 'Enable', rig: 'M_Run', robot: 'Start', conv: 'Run', curve: 'Run', fan: 'Run', valve: 'Open', pump: 'Run', src: 'Feed', filler: 'Fill', doser: 'Dose', palletizer: 'Load', capper: 'Down', wrapper: 'Wrap', labeler: 'Lab', pusher: 'Push' };
-const GROUPS = [['Conveyors', ['conv', 'curve']], ['Flow', ['src', 'sink']], ['Build your own', ['asm', 'machine', 'rig']], ['My machines', []], ['Stations', ['filler', 'doser', 'capper', 'labeler', 'palletizer', 'wrapper', 'pusher']], ['Robots', ['robot']],
+const MAIN = { tabcount: 'Count', sealer: 'Seal', printer: 'Print', drive: 'Run', axis: 'Enable', rig: 'M_Run', robot: 'Start', conv: 'Run', curve: 'Run', fan: 'Run', valve: 'Open', pump: 'Run', src: 'Feed', filler: 'Fill', doser: 'Dose', palletizer: 'Load', capper: 'Down', wrapper: 'Wrap', labeler: 'Lab', pusher: 'Push' };
+const GROUPS = [['Conveyors', ['conv', 'curve']], ['Flow', ['src', 'sink']], ['Build your own', ['asm', 'machine', 'rig']], ['My machines', []], ['Stations', ['filler', 'doser', 'capper', 'labeler', 'palletizer', 'wrapper', 'pusher']], ['Pharma and food', ['tabcount', 'sealer', 'printer', 'metal']], ['Robots', ['robot']],
   ['Sensors', ['pe', 'prox', 'dist', 'vision', 'scale']], ['Transmitters', ['tx:temp', 'tx:press', 'tx:flow', 'tx:level']],
   ['Operator', ['button', 'selector', 'estop', 'pot', 'lamp', 'panel', 'light']], ['Displays', ['display', 'textdisp', 'alarm']],
   ['Process', ['tank', 'valve', 'pump', 'pipe', 'fan']], ['Drives and motion', ['drive', 'axis']], ['Other', ['text', 'pic']]];

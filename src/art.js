@@ -84,6 +84,11 @@ const DY = {
   txv: (s) => ({ _text: s.v == null ? '' : fnum(s.v, Math.abs(s.v) < 10 ? 1 : 0) + ' ' + (s.unit || '') }),
   theat: (s) => ({ stroke: s.heat ? '#ff3d00' : '#90a4ae' }),
   ttemp: (s) => ({ _text: s.temp == null ? '' : Math.round(s.temp) + ' °C' }),
+  tccnt: (s) => ({ _text: s.cnt == null ? '' : String(s.cnt) }),
+  sjaw: (s) => ({ transform: `translate(0,${s.cmd ? 26 : 0})` }),
+  sltemp: (s) => ({ _text: s.temp == null ? '' : Math.round(s.temp) + ' °C' }),
+  pser: (s) => ({ _text: s.ser == null ? '------' : String(s.ser) }),
+  mdlamp: (s) => ({ fill: s.on ? '#ff1744' : '#00e676' }),
   dled: (s) => ({ fill: s.flt ? '#ff1744' : s.run ? '#00e676' : '#546e7a' }),
   dscr: (s) => ({ _text: s.flt ? 'F' + (s.code || '') : String(Math.round(s.rpm || 0)) }),
   dmon: (s) => ({ _text: s.cur == null ? '' : `${fnum(s.cur, 1)} A  ${Math.round(s.temp || 0)} °C  ${fnum(s.vib, 1)} mm/s` }),
@@ -136,6 +141,34 @@ function prod(type, st, bad, uid) {
     m += `<path d="${P}" fill="none" ${S(2)}/>` + R(-9.5, -9, 2.6, 20, '#fff', 1.2, 'opacity=".7"') + R(-10, -17, 20, 4, '#e3f2fd', 1, S(1.5));
     if (st >= 4) m += R(-11.5, -20.5, 23, 7, '#fbc02d', 2, S(2)) + `<path d="M-6,-19 V-15 M-2,-19 V-15 M2,-19 V-15 M6,-19 V-15" stroke="#f57f17" stroke-width="1"/>`;
     if (st >= 5) m += R(-13, -3, 26, 11, '#fff8e1', 0, S(1.5)) + R(-13, 0, 26, 3, '#e53935');
+  } else if (type === 'vial') {
+    const P = 'M-5,-13 H5 V-10 Q8,-9 8,-5 V14 Q8,16 6,16 H-6 Q-8,16 -8,14 V-5 Q-8,-9 -5,-10 Z';
+    const lv = [null, 8, 1, -5, -5, -5][st];
+    m += `<ellipse cx="0" cy="16" rx="9" ry="2" fill="rgba(0,0,0,.16)"/><clipPath id="${uid}"><path d="${P}"/></clipPath><path d="${P}" fill="#e1f5fe" fill-opacity=".85"/>`;
+    if (lv != null) m += R(-9, lv, 18, 17 - lv, d.liq, 0, `clip-path="url(#${uid})"`);
+    m += `<path d="${P}" fill="none" ${S(1.8)}/>` + R(-6, -6, 2, 16, '#fff', 1, 'opacity=".7"');
+    if (st >= 4) m += R(-6, -17, 12, 6, '#b0bec5', 1, S(1.5)) + R(-5, -19.5, 10, 3, '#1e88e5', 1, S(1.2));
+    else m += R(-5, -15, 10, 3, '#cfd8dc', 1, S(1.2));
+    if (st >= 5) m += R(-8, 0, 16, 10, '#fff', 0, S(1.2)) + R(-8, 2, 16, 2.5, '#8e24aa') + R(-5, 6, 10, 1.4, OL);
+  } else if (type === 'pillbottle') {
+    m += `<ellipse cx="0" cy="19" rx="13" ry="2.4" fill="rgba(0,0,0,.16)"/>`;
+    m += R(-12, -12, 24, 31, '#fafafa', 4, S(2)) + R(-8, -16, 16, 5, '#eeeeee', 1, S(1.5)) + R(6, -10, 4, 27, '#e0e0e0', 0, 'opacity=".8"');
+    const n = [0, 3, 6, 9, 9, 9][st];
+    for (let i = 0; i < n && st < 4; i++) m += `<ellipse cx="${-6 + (i % 3) * 6}" cy="${-14 - Math.floor(i / 3) * 3}" rx="2.6" ry="1.6" fill="#ffffff" ${S(0.8)}/>`;
+    if (st >= 4) m += R(-10, -22, 20, 8, '#ef6c00', 2, S(1.8)) + `<path d="M-7,-21 V-15 M-3,-21 V-15 M1,-21 V-15 M5,-21 V-15" stroke="#bf360c" stroke-width="0.9"/>`;
+    if (st >= 5) m += R(-12, -4, 24, 14, '#e3f2fd', 0, S(1.3)) + R(-12, -4, 24, 3, '#1565c0') + R(-9, 2, 9, 1.4, OL) + R(-9, 5, 14, 1.4, OL);
+    if (st >= 1 && st < 4) m += `<text x="0" y="8" text-anchor="middle" font-family="Arial, sans-serif" font-size="7" font-weight="700" fill="#90a4ae">${[0, 10, 20, 30][st]}</text>`;
+  } else if (type === 'blister') {
+    m += `<ellipse cx="0" cy="11" rx="22" ry="2" fill="rgba(0,0,0,.16)"/>`;
+    m += R(-23, -9, 46, 18, st >= 4 ? '#cfd8dc' : '#eceff1', 2, S(1.8));
+    const full = [0, 3, 6, 10, 10, 10][st];
+    for (let i = 0; i < 10; i++) {
+      const x = -18 + (i % 5) * 9, y = -4 + Math.floor(i / 5) * 8;
+      m += `<ellipse cx="${x}" cy="${y}" rx="3.6" ry="2.8" fill="${st >= 4 ? '#b0bec5' : '#fff'}" stroke="#90a4ae" stroke-width="1"/>`;
+      if (i < full && st < 4) m += `<ellipse cx="${x}" cy="${y}" rx="2.6" ry="1.9" fill="#ffd54f" ${S(0.8)}/>`;
+    }
+    if (st >= 4) m += R(-23, -9, 46, 18, '#b0bec5', 2, 'opacity=".55"') + `<path d="M-21,-7 H21" stroke="#fff" stroke-width="1.2" opacity=".8"/>`;
+    if (st >= 5) m += R(-20, 3, 22, 4, '#fff', 0, S(0.8)) + R(-18, 4.2, 18, 1.4, OL);
   } else if (type === 'carton') {
     m += `<ellipse cx="0" cy="17" rx="22" ry="2.6" fill="rgba(0,0,0,.16)"/>`;
     if (st < 4) {
@@ -496,6 +529,37 @@ function wrapper(el, s) {
     `<circle class="ind" cx="50" cy="-80" r="3" ${S(1)}${at('ind', s)}/>` +
     `<g class="film"${at('film', s)}>${R(-4, -90, 8, 58, '#e1f5fe', 3, S(1.5))}<path d="M0,-32 L-8,-6" stroke="#90caf9" stroke-width="2" class="stream"${at('stream', s)}/></g>`;
 }
+/* pharma and food stations */
+function tabcount(el, s) {
+  /* vibrating feeder bowl with a counting channel over the product */
+  return column(26, '#00838f', '', -96).replace('class="ind"', `class="ind"${at('ind', s)}`) +
+    R(-14, -74, 56, 10, '#0097a7', 4, S(2)) + `<path d="M-24,-104 H24 L16,-80 H-16 Z" fill="#e0f7fa" ${S(2)}/>` +
+    `<ellipse cx="-9" cy="-96" rx="3.4" ry="2.2" fill="#fff" ${S(1)}/><ellipse cx="0" cy="-99" rx="3.4" ry="2.2" fill="#fff" ${S(1)}/><ellipse cx="9" cy="-95" rx="3.4" ry="2.2" fill="#fff" ${S(1)}/><ellipse cx="-3" cy="-90" rx="3.4" ry="2.2" fill="#fff" ${S(1)}/>` +
+    R(-5, -64, 10, 24, '#b2ebf2', 2, S(1.5)) + R(-14, -60, 6, 6, '#263238', 1) + `<circle cx="-11" cy="-57" r="1.6" fill="#ff5252"/>` +
+    `<text class="tccnt" x="16" y="-68" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#fff">${txt('tccnt', s)}</text>` +
+    `<g class="stream"${at('stream', s)}><ellipse cx="0" cy="-34" rx="2.6" ry="1.6" fill="#fff" ${S(0.8)}/><ellipse cx="-1" cy="-26" rx="2.6" ry="1.6" fill="#fff" ${S(0.8)}/><ellipse cx="1" cy="-18" rx="2.6" ry="1.6" fill="#fff" ${S(0.8)}/></g>`;
+}
+function sealer(el, s) {
+  /* heated jaws come down on the product: blister foil, tray lid, induction seal */
+  return column(28, '#ad1457', '', -100).replace('class="ind"', `class="ind"${at('ind', s)}`) +
+    R(-18, -92, 60, 12, '#c2185b', 4, S(2)) + R(-6, -80, 12, 16, '#b0bec5', 0, S(1.5)) +
+    `<g class="sjaw"${at('sjaw', s)}>${R(-22, -64, 44, 10, '#ff7043', 2, S(2))}<path d="M-18,-54 H18" stroke="#ffab91" stroke-width="2"/></g>` +
+    `<text class="sltemp" x="34" y="-60" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#ad1457">${txt('sltemp', s)}</text>`;
+}
+function printer(el, s) {
+  /* print head at the side of the belt and the last serial number */
+  return R(-48, -70, 12, 92, '#455a64', 3, S(2)) + R(-54, 18, 24, 8, '#78909c', 2, S(1.5)) +
+    `<circle class="ind" cx="-42" cy="-60" r="3" ${S(1)}${at('ind', s)}/>` + R(-40, -46, 30, 14, '#37474f', 2, S(1.5)) + R(-14, -42, 6, 6, '#263238', 1) +
+    `<path d="M-8,-39 L-2,-36 L-8,-33 Z" fill="#00e5ff" class="stream"${at('stream', s)}/>` +
+    R(-38, -84, 56, 13, '#102027', 2, S(1.2)) + `<text class="pser" x="-10" y="-74.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#69f0ae">${txt('pser', s)}</text>`;
+}
+function metal(el, s, a) {
+  /* tunnel over the belt with the aperture; red when it finds a contaminated product */
+  const bw = a ? a.bw : 40, h = bw / 2 + 8;
+  return R(-16, -h - 10, 32, 2 * h + 20, '#eceff1', 4, S(2)) + R(-12, -h, 24, 2 * h, '#90a4ae', 2, 'opacity=".35"') +
+    `<rect class="mdlamp" x="-10" y="${f(-h - 7)}" width="20" height="5" rx="2" ${S(1)}${at('mdlamp', s)}/>` +
+    `<text x="0" y="${f(h + 7)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="6" font-weight="700" fill="#37474f">${el.kind === 'xray' ? 'X-RAY' : 'METAL'}</text>`;
+}
 function pusher(el, s, a) {
   const bw = a ? a.bw : 40, h = bw / 2, m = el.side === 'L' ? -1 : 1, st = Object.assign({ stroke: bw + 14 }, s);
   return `<g transform="scale(1,${m})">` +
@@ -637,9 +701,9 @@ function pic(el) {
   for (const l of p.layers) if (l && PIC_HEX.test(l.c) && PIC_HEX.test(l.s) && typeof l.d === 'string' && PIC_D.test(l.d)) s += `<path fill="${l.c}" stroke="${l.s}" stroke-width="${f(Math.min(20, +l.w || 0))}" stroke-linejoin="round" fill-rule="evenodd" d="${l.d}"/>`;
   return `<g transform="translate(${f(-w / 2)},${f(-h / 2)}) scale(${Math.round(k * 10000) / 10000})">${s}</g>`;
 }
-const DRAW = { conv, curve, pe, prox, dist, vision, scale, machine, rig, button, selector, estop, lamp, pot, display, textdisp, alarm, tx, src, sink, filler, doser, capper, labeler, palletizer, wrapper, pusher, robot, fan, drive, axis, light, panel, tank, valve, pump, pipe, text, pic };
+const DRAW = { conv, curve, pe, prox, dist, vision, scale, machine, rig, button, selector, estop, lamp, pot, display, textdisp, alarm, tx, src, sink, filler, doser, capper, labeler, palletizer, wrapper, pusher, tabcount, sealer, printer, metal, robot, fan, drive, axis, light, panel, tank, valve, pump, pipe, text, pic };
 /* which drawing layer: base (under products) or top (over products) */
-const LAYER = { machine: 'top', rig: 'top', src: 'top', sink: 'top', pe: 'top', prox: 'top', dist: 'top', vision: 'top', scale: 'top', filler: 'top', doser: 'top', capper: 'top', labeler: 'top', palletizer: 'top', wrapper: 'top', pusher: 'top', robot: 'top' };
+const LAYER = { machine: 'top', rig: 'top', src: 'top', sink: 'top', pe: 'top', prox: 'top', dist: 'top', vision: 'top', scale: 'top', filler: 'top', doser: 'top', capper: 'top', labeler: 'top', palletizer: 'top', wrapper: 'top', pusher: 'top', robot: 'top', tabcount: 'top', sealer: 'top', printer: 'top', metal: 'top' };
 
 /* Placement of an element: position and rotation in the world. att = attachment from PB.analyze. */
 function place(el, a) {
@@ -687,7 +751,8 @@ function frames(el) {
   }
   else if (t === 'lamp' || t === 'alarm') L.push({ on: false, act: false }, { on: true, act: true, col: PB.LAMPC[el.color] || '#00e676' });
   else if (t === 'vision') L.push({ busy: false, ok: false, nok: false }, { ok: true }, { nok: true });
-  else if (t === 'filler' || t === 'doser' || t === 'palletizer') L.push({ cmd: false }, { cmd: true });
+  else if (t === 'filler' || t === 'doser' || t === 'palletizer' || t === 'tabcount' || t === 'sealer' || t === 'printer') L.push({ cmd: false }, { cmd: true });
+  else if (t === 'metal') L.push({ on: false }, { on: true });
   else if (t === 'capper' || t === 'pusher') for (let i = 0; i <= 4; i++) L.push({ pos: i / 4, cmd: i > 0 });
   else if (t === 'labeler') { L.push({ cmd: false, ang: 0 }); for (let i = 0; i < 3; i++) L.push({ cmd: true, ang: i * 40 }); }
   else if (t === 'wrapper') { L.push({ cmd: false, fx: 0 }); for (const x of [-30, 0, 30]) L.push({ cmd: true, fx: x }); }

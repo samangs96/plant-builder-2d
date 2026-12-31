@@ -154,7 +154,7 @@ class Agent {
       await loc.dispatchEvent('pointerdown'); if (ms) await sleep(ms); await loc.dispatchEvent('pointerup');
     };
     const has = (t) => !!by[t];
-    const lanePrd = (el) => { const L = { filler: 'bottle', doser: 'carton', palletizer: 'pallet', wrapper: 'pallet', labeler: 'bottle', capper: 'bottle', pusher: 'bottle' }; return L[el.type] || 'bottle'; };
+    const lanePrd = (el) => { const L = { filler: 'bottle', doser: 'carton', palletizer: 'pallet', wrapper: 'pallet', labeler: 'bottle', capper: 'bottle', pusher: 'bottle', tabcount: 'pillbottle', sealer: 'tray', printer: 'vial' }; return L[el.type] || 'bottle'; };
     const srcProd = await ev(() => { const s = window.PBAPP.sim(), out = {}; for (const [id, a] of Object.entries(s.att)) if (a && a.lane) { const L = a.lane; out[id] = L.src ? L.src.prod : null; } return out; });
     const RAWMAX = (fmt) => (fmt === 'tc' ? 32767 : fmt === 'eng' ? null : 27648);
 
