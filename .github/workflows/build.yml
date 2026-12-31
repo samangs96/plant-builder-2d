@@ -167,6 +167,8 @@ jobs:
           if [ "$EXISTS" = "true" ]; then
             # still a draft: put the new build in it
             gh release upload "v${V}" "PlantBuilder2D_v${V}_Windows_x64.zip" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+            # the tag is made from this commit when the draft is published, so it matches the zip
+            gh release edit "v${V}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
             exit 0
           fi
           gh release create "v${V}" "PlantBuilder2D_v${V}_Windows_x64.zip" SHA256SUMS.txt \
