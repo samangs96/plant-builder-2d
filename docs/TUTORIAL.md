@@ -175,3 +175,34 @@ Open these with **Open** in Plant Builder:
 | [pid_cascade_control.plant.json](../examples/pid_cascade_control.plant.json) | control valve, flow / level / temperature loops |
 
 The same plants are in the **Plant** list.
+
+## 10. Drives, servo axis and the AI tab (v0.6)
+
+Choose **Drives, servo and encoder** in the **Plant** list.
+
+**Motor with drive.** Set *Starter* to a frequency converter and pick a *Control mode*:
+
+| Mode | What you see | Signals |
+|---|---|---|
+| V/f | the speed drops a little with the load (about 3 % at rated torque); too much load: the motor stalls and trips with overcurrent (code 1) | Run, Speed, SpdAct |
+| Sensorless vector | holds the speed within about 0.5 % | Run, Speed, SpdAct |
+| Vector with encoder | exact speed; needs the encoder; a broken encoder is fault 4 | Run, Speed, SpdAct, Enc |
+| Torque control | your PLC sets the torque, the load decides the speed, Speed is the limit (winders, tension) | TrqSet (0.1 %), Speed |
+| Chosen by the PLC | Mode 0 V/f, 1 sensorless, 2 vector, 3 torque | Mode, TrqSet |
+
+With *Monitoring values* the drive also sends Current (0.1 A), Temp (°C), Vib (0.1 mm/s) and TrqAct (0.1 %).
+Without a *brake resistor* a heavy load stops slower than the ramp, as on a real drive. Use *Fault to
+practice* (bearing, overload, encoder) to test your maintenance and fault handling.
+
+Things to try with your PLC: a speed PID on SpdAct (PID_Compact), a counter on Enc, switch Mode from 2
+to 1 after fault 4 and reset, or a tension loop in torque control.
+
+**Servo axis.** Enable, Home, then Start with PosSet (0.01 mm) and VelSet (mm/s); wait for InPos. The
+example program in the HMI export shows a sequence that holds each command until the axis answers.
+
+**Tanks in the HMI.** The level is shown as a live number in % and, in TIA Portal, TwinCAT and CODESYS
+screens, as a liquid in 10 steps.
+
+**AI tab** (offline): troubleshooting, maintenance warnings with the minutes left, PID tuning by a step
+test on a copy of the plant, a PLC test with a report, and electrical estimates. The *AI maintenance agent*
+element sends Health, Warn, Alarm and RUL to your PLC. A cloud assistant is optional, with your own key.
