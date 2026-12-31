@@ -43,6 +43,7 @@ function menu() {
       { label: 'Photo to HMI graphic…', click: () => { if (win) win.webContents.send('pb:menu', 'pic'); } },
       { type: 'separator' },
       { label: 'Build HMI screen in TIA Portal', click: () => { if (win) win.webContents.send('pb:menu', 'tia-build'); } },
+      { label: 'Build screen in TIA Portal (Comfort/Advanced panel)', click: () => { if (win) win.webContents.send('pb:menu', 'tia-build-classic'); } },
       { label: 'TIA Portal check', click: () => runTia({ cmd: 'info' }).then((r) => dialog.showMessageBox(win, { type: r.ok ? 'info' : 'warning', title: 'TIA Portal', message: r.ok ? 'TIA Portal check done' : 'TIA Portal check failed', detail: (r.msg || r.error || '') + '\n\nDetails: ' + tiaLog() })) },
       { type: 'separator' },
       { label: 'Build screen in TwinCAT', click: () => { if (win) win.webContents.send('pb:menu', 'tc-build'); } },
@@ -165,7 +166,27 @@ function runTia(job, kind) {
     p.on('error', (e) => { clearTimeout(t); tiaBusy = false; tiaProc = null; resolve({ ok: false, error: e.message }); });
   });
 }
-ipcMain.handle('pb:tia', (ev, job) => runTia(job || { cmd: 'info' }));
+ipcMain.handle('pb:tia', (ev, job) => {
+  job = job || { cmd: 'info' };
+  if (job.cmd !== 'build_classic') return runTia(job);
+  /* WinCC Comfort / Advanced: the screen, the tags and the pictures as SimaticML files; tia.ps1 imports them */
+  try {
+    delete require.cache[require.resolve('./drivers/wincc_classic')];
+    const C = require('./drivers/wincc_classic'), r = C.build(job.spec, {});
+    const dir = path.join(app.getPath('temp'), 'pb_classic_' + Date.now());
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'screen.xml'), r.screen); fs.writeFileSync(path.join(dir, 'tags.xml'), r.tags);
+    const graphics = [];
+    for (const g of r.graphics) {
+      const b64 = job.png && job.png[g.src]; if (!b64) continue;
+      const sub = path.join(dir, g.name + ' files'); fs.mkdirSync(sub, { recursive: true });
+      fs.writeFileSync(path.join(sub, 'DefaultImageStream.png'), Buffer.from(b64, 'base64'));
+      fs.writeFileSync(path.join(dir, g.name + '.xml'), C.graphicXml(g.name, g.name + ' files\\DefaultImageStream.png'));
+      graphics.push({ name: g.name });
+    }
+    return runTia({ cmd: 'build_classic', dir, name: job.spec.screen.name, count: r.count, tagCount: r.tagCount, graphics, hmi: job.hmi || '' });
+  } catch (e) { return Promise.resolve({ ok: false, error: e.message }); }
+});
 /* TwinCAT: the page sends the screen spec and the pictures as PNG; the visualization file is made here */
 ipcMain.handle('pb:tc', (ev, job) => {
   job = job || { cmd: 'info' };

@@ -42,6 +42,13 @@
   CODESYS): health bar, Learned / Warning / Alarm lamps, time left, one line per reason that lights up, and
   a Maintenance done button that writes the agent's Relearn. Tested live on TwinCAT (button too), CODESYS
   (simulation) and TIA Portal V21.
+- New: Tools > Build screen in TIA Portal (Comfort/Advanced panel). The same screen, agent faceplates included,
+  for a WinCC Comfort/Advanced panel (for example TP1200 Comfort), made through TIA Portal Openness: a tag
+  table "PlantBuilder" with the absolute addresses on the panel's PLC connection, the machine pictures as
+  project graphics, lamps and level bars as range animations, buttons with SetBit/ResetBit (stop buttons
+  the other way round). The panel needs a connection in its own Connections editor. Tested on TP1200
+  Comfort V17 in TIA Portal V21: 263 objects, 85 tags, compiles with 0 errors. These panels show no decimal
+  point for an integer tag, so a scaled value shows the raw number with its factor (for example x0.1 mm/s).
 - Starter program: agents' Warn lights the yellow tower lamp, Alarm the red one and stops the line.
 - The plant keeps running at full speed when its window is covered or minimized (TIA Portal or TwinCAT in
   front); before, the simulation slowed down and the agents could not learn.

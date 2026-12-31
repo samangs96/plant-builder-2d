@@ -1375,6 +1375,20 @@ if (window.pbNative && window.pbNative.onMenu) {
       } catch (e) { window.alert('TwinCAT: ' + e.message); } finally { tiaRun = false; }
       return;
     }
+    if (what === 'tia-build-classic' && !tiaRun) {
+      tiaRun = true;
+      try {
+        alertNote('TIA Portal: looking for the Comfort/Advanced panel…');
+        const a = await window.pbNative.tia({ cmd: 'size_classic' });
+        if (!a.ok) { window.alert('TIA Portal: ' + (a.error || a.msg)); return; }
+        const m = /(\d+)x(\d+)/.exec(a.msg || ''), W = m ? +m[1] : 800, H = m ? +m[2] : 480;
+        alertNote(`TIA Portal: building the Comfort/Advanced screen (${W} x ${H})…`);
+        const spec = window.PBHMI.tiaSpec(scene, W, H), png = await window.PBHMI.specPngs(spec);
+        const b = await window.pbNative.tia({ cmd: 'build_classic', spec, png });
+        window.alert('TIA Portal: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
+      } catch (e) { window.alert('TIA Portal: ' + e.message); } finally { tiaRun = false; }
+      return;
+    }
     if (what !== 'tia-build' || tiaRun) return;
     tiaRun = true;
     try {
