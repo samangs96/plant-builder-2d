@@ -68,7 +68,9 @@ function observe(sim, dt) {
       if (rv < 60) why.push(`vibration rising ${fx(sv, 2)} mm/s per minute`);
       if (rt < 60) why.push(`temperature rising ${fx(sT, 1)} °C per minute`);
     }
-    const risk = Math.max(x.vib / LIM.vib, (x.T - 25) / (LIM.T - 25), x.cur / 2.2, M.learned ? z / 12 : 0);
+    /* health: 100 % in the normal range (vibration below 2.8 mm/s, ISO 10816 zone A/B; winding below 80 °C;
+       current up to rated), falling towards the limits */
+    const risk = Math.max((x.vib - 2.8) / (LIM.vib - 2.8), (x.T - 80) / (LIM.T - 80), (x.cur - 1.05) / (2.2 - 1.05), M.learned ? (z - 2) / 10 : 0);
     M.z = z; M.rul = rul; M.health = Math.round(100 * (1 - clamp(risk, 0, 1)));
     /* a tripped drive is not healthy even when it has cooled down: a broken bearing worst, a trip that a reset clears less */
     if (e.code) M.health = Math.min(M.health, e.code === 3 || e.code === 4 ? 10 : 40);
@@ -128,7 +130,7 @@ function diagnose(sim) {
   for (const d of sim.drives || []) {
     const e = sim.es[d.id], M = A.mon && A.mon[d.id];
     if (e.code) { const t = DRV_FAULT[e.code] || ['fault', '', '']; f('alarm', d.id, `${d.label || d.id}: ${d.drive === 'dol' ? 'motor protection tripped' : 'drive fault ' + e.code} (${t[0]}). ${t[1]}`, t[2]); }
-    else if (M && M.warn) f('warn', d.id, `${d.label || d.id}: maintenance warning, health ${M.health} %. ${M.why || ''}${M.rul < 32767 ? ` About ${M.rul} min until a limit.` : ''}`, 'Plan maintenance; look at the bearing, the load and the cooling.');
+    else if (M && M.warn) f('warn', d.id, `${d.label || d.id}: maintenance warning, health ${M.health} %. ${M.why ? M.why.replace(/\.?$/, '.') : ''}${M.rul < 32767 ? ` About ${M.rul} min until a limit.` : ''}`, 'Plan maintenance; look at the bearing, the load and the cooling.');
     else if (M && !M.learned && (sim.ai && sim.ai.t > 1)) f('info', d.id, `${d.label || d.id}: the maintenance agent is still learning normal behaviour (${Math.round(M.tLearn)} of ${aiLearn(sim, d.id)} s running).`);
     if (sim.Q[d.id + '_Run'] && d.drive !== 'dol' && !(+sim.Q[d.id + '_Speed'] > 0) && !e.code) f('warn', d.id, `${d.label || d.id}: Run is on but the speed set point is 0, so the motor does not turn.`, `Write a speed to ${d.id}_Speed (0..27648).`);
     if (d.wear && d.wear !== 'none') f('info', d.id, `${d.label || d.id}: a practice fault is set (${d.wear}).`);

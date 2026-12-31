@@ -26,7 +26,7 @@ const DRV = F('drv', 'Motor', 'sel', ['dol', 'vfd'], { dol: 'On/off (Run)', vfd:
 const PROPS = {
   conv: [F('len', 'Length', 'num', 20, 4000, 10), ANG, F('speed', 'Speed (px/s)', 'num', 0, 400, 5), F('bw', 'Belt width', 'num', 20, 140, 2), DRV, DSPC, ENC, ENCP],
   drive: [F('label', 'Name', 'text'), F('drive', 'Starter', 'sel', ['vfd', 'dol'], { vfd: 'Frequency converter (VFD)', dol: 'Direct on line (contactor)' }), F('rev', 'Can reverse (Rev)', 'bool'),
-    W(F('ctl', 'Control mode', 'sel', ['vf', 'slvc', 'vc', 'trq', 'plc'], { vf: 'V/f (speed drops with the load)', slvc: 'Sensorless vector (holds the speed)', vc: 'Vector with encoder (exact, needs the encoder)', trq: 'Torque control (TrqSet, Speed = limit)', plc: 'Chosen by the PLC (Mode 0..3)' }), (el) => el.drive !== 'dol'),
+    W(F('ctl', 'Control mode', 'sel', ['vf', 'slvc', 'vc', 'trq', 'plc'], { vf: 'V/f', slvc: 'Sensorless vector', vc: 'Vector with encoder', trq: 'Torque (TrqSet)', plc: 'PLC chooses (Mode)' }), (el) => el.drive !== 'dol'),
     W(F('trq0', 'Built-in torque (%)', 'num', 0, 200, 5), (el) => el.drive !== 'dol' && (el.ctl === 'trq' || el.ctl === 'plc')),
     W(F('brake', 'Brake resistor (stops on the ramp)', 'bool'), (el) => el.drive !== 'dol'),
     F('rpm', 'Rated speed (rpm)', 'num', 100, 10000, 10), F('amps', 'Rated current (A)', 'num', 0.1, 2000, 0.1), W(F('ramp', 'Ramp time 0..100 % (s)', 'num', 0.1, 60, 0.1), (el) => el.drive !== 'dol'),

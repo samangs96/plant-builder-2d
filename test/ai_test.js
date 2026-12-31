@@ -22,6 +22,7 @@ const run = (sim, s) => { for (let i = 0; i < s * 20; i++) sim.step(1 / 20); };
   ok(f[0].sev === 'alarm' && /bearing/.test(f[0].text), 'troubleshooting explains the bearing fault: ' + f[0].text.slice(0, 80));
   const h = new PB.Sim(clone(P.drives), 5); h.scene.els.find((e) => e.id === 'MOT1').wear = 'none'; h.load(h.scene); run(h, 300);
   ok(!PB.AI.diagnose(h).some((x) => x.sev === 'warn' && x.el === 'MOT1'), 'a healthy motor gets no warning in 300 s');
+  { const hm = h.ai && h.ai.mon; const hs = hm ? Object.keys(hm).map((k) => k + ' ' + hm[k].health + ' %') : []; ok(hm && Object.keys(hm).every((k) => hm[k].health >= 90), 'healthy motors show a health of 90 % or more: ' + hs.join(', ')); }
 }
 { // troubleshooting: a station waiting for its command in PLC mode
   const sim = new PB.Sim(clone(P.bottling), 3); sim.mode = 'plc'; sim.linked = true;
