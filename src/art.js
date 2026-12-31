@@ -84,6 +84,13 @@ const DY = {
   txv: (s) => ({ _text: s.v == null ? '' : fnum(s.v, Math.abs(s.v) < 10 ? 1 : 0) + ' ' + (s.unit || '') }),
   theat: (s) => ({ stroke: s.heat ? '#ff3d00' : '#90a4ae' }),
   ttemp: (s) => ({ _text: s.temp == null ? '' : Math.round(s.temp) + ' °C' }),
+  dled: (s) => ({ fill: s.flt ? '#ff1744' : s.run ? '#00e676' : '#546e7a' }),
+  dscr: (s) => ({ _text: s.flt ? 'F' + (s.code || '') : String(Math.round(s.rpm || 0)) }),
+  dmon: (s) => ({ _text: s.cur == null ? '' : `${fnum(s.cur, 1)} A  ${Math.round(s.temp || 0)} °C  ${fnum(s.vib, 1)} mm/s` }),
+  dhot: (s) => ({ fill: (s.temp || 0) > 110 || (s.vib || 0) > 7.1 ? '#ff8a65' : '#90a4ae' }),
+  axcar: (s) => ({ transform: `translate(${f(Math.max(0, Math.min(1, s.p || 0)) * (s.axL || 100))},0)` }),
+  axled: (s) => ({ fill: s.flt ? '#ff1744' : s.busy ? '#00e676' : s.homed ? '#ffd600' : '#546e7a' }),
+  axpos: (s) => ({ _text: s.mm == null ? '' : fnum(s.mm, 1) + ' mm' }),
 };
 function fnum(v, dec) { const d = Math.max(0, Math.min(4, +dec || 0)); return (+v || 0).toFixed(d); }
 /* 0 = normal, 1 = below the low limit, 2 = above the high limit */
@@ -525,6 +532,42 @@ function fan(el, s) {
     `<circle r="24" fill="#eceff1" ${S(2.5)}/><circle r="20.5" fill="#cfd8dc"/><g class="blades"${at('blades', s)}>${bl}</g><circle r="5" fill="${OL}"/>` +
     `<circle r="24" fill="none" stroke="${OL}" stroke-width="1" stroke-dasharray="2 3" opacity=".35"/></g>`;
 }
+/* motor with drive: drive cabinet on the left (display, status LED), cable, motor with fins, shaft and a tool */
+function dtool(el, s) {
+  const t = el.tool || 'fan';
+  if (t === 'none') return '';
+  let g = '';
+  if (t === 'fan') for (let i = 0; i < 4; i++) g += `<ellipse cx="0" cy="-8" rx="5" ry="9" transform="rotate(${i * 90})" fill="#42a5f5" ${S(1.2)}/>`;
+  else if (t === 'mixer') g = `<path d="M0,-18 L10,-4 L0,0 L-10,4 L0,18 L4,4 L0,0 L-4,-4 Z" fill="#78909c" ${S(1.2)}/>`;
+  else if (t === 'disc') { g = `<circle r="17" fill="#cfd8dc" ${S(1.5)}/>`; for (let i = 0; i < 12; i++) g += `<path d="M0,-17 L3,-21 L-1,-17 Z" transform="rotate(${i * 30})" fill="#78909c"/>`; }
+  else if (t === 'pulley') g = `<circle r="15" fill="#90a4ae" ${S(1.5)}/><circle r="10" fill="#cfd8dc" ${S(1)}/>` + R(-1.5, -15, 3, 8, OL);
+  return `<g transform="translate(54,0)"><g class="mrot"${at('mrot', s)}>${g}</g><circle r="3" fill="${OL}"/></g>`;
+}
+function drive(el, s) {
+  const vfd = el.drive !== 'dol';
+  const box = R(-74, -26, 30, 50, vfd ? '#37474f' : '#546e7a', 3, S(1.5)) +
+    (vfd ? R(-70, -21, 22, 11, '#102027', 1) + `<text class="dscr" x="-49.5" y="-12.5" text-anchor="end" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#69f0ae">${txt('dscr', s)}</text>`
+      : R(-68, -20, 18, 8, '#263238', 1) + `<text x="-59" y="-13.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="5.5" font-weight="700" fill="#fff">DOL</text>`) +
+    `<circle class="dled" cx="-59" cy="2" r="4" ${S(1)}${at('dled', s)}/>` + R(-68, 10, 18, 3, '#90a4ae', 1) + R(-68, 15, 18, 3, '#90a4ae', 1);
+  const cable = `<path d="M-44,12 C-36,12 -36,8 -30,8" fill="none" stroke="#212121" stroke-width="2.5"/>`;
+  let fins = ''; for (let k = 0; k < 6; k++) fins += R(-20 + k * 6, -17, 2.5, 34, '#78909c');
+  const motor = R(-30, -15, 10, 30, '#90a4ae', 2, S(1.5)) + `<rect class="dhot" x="-20" y="-15" width="34" height="30" rx="2" ${S(1.8)}${at('dhot', s)}/>` + fins +
+    R(-8, -22, 14, 7, '#78909c', 1, S(1.2)) + R(14, -11, 6, 22, '#90a4ae', 1, S(1.5)) + R(20, -2.5, 34, 5, '#b0bec5', 1, S(1.2));
+  const lbl = `<text x="-12" y="34" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#37474f">${esc(el.label || '')}</text>`;
+  const mon = el.mon !== false ? `<text class="dmon" x="-12" y="-28" text-anchor="middle" font-family="Arial, sans-serif" font-size="6.5" fill="#455a64">${txt('dmon', s)}</text>` : '';
+  return `<g transform="scale(${f(el.size || 1.5)})">${box + cable + motor + dtool(el, s) + lbl + mon}</g>`;
+}
+/* servo axis: servo motor on the left, rail of the axis length, carriage at the actual position */
+function axis(el, s) {
+  const L = (el.len || 400) / PB.MM, st = Object.assign({ axL: L }, s);
+  return R(-44, -16, 36, 32, '#37474f', 3, S(1.8)) + `<circle class="axled" cx="-26" cy="-6" r="4.5" ${S(1.2)}${at('axled', st)}/>` +
+    `<text x="-26" y="10" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#fff">SERVO</text>` +
+    R(-8, -10, 10, 20, '#90a4ae', 1, S(1.5)) + R(0, -9, L, 18, '#b0bec5', 3, S(1.8)) + R(0, -2, L, 4, '#78909c', 1) +
+    R(L, -13, 8, 26, '#78909c', 2, S(1.5)) +
+    `<g class="axcar"${at('axcar', st)}>${R(-18, -20, 36, 40, '#1e88e5', 4, S(2))}${R(-12, -15, 24, 8, '#90caf9', 2)}</g>` +
+    `<text class="axpos" x="${f(L / 2)}" y="36" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#37474f">${txt('axpos', st)}</text>` +
+    `<text x="${f(L / 2)}" y="-26" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#37474f">${esc(el.label || '')}</text>`;
+}
 function light(el, s) {
   return R(-10, 40, 20, 6, '#546e7a', 2, S(1.5)) + R(-2.5, 16, 5, 24, '#90a4ae', 0, S(1.2)) + R(-10, 4, 20, 12, '#37474f', 2, S(1.5)) +
     `<rect class="lr" x="-9" y="-38" width="18" height="14" rx="3" ${S(1.5)}${at('lr', s)}/>` +
@@ -594,7 +637,7 @@ function pic(el) {
   for (const l of p.layers) if (l && PIC_HEX.test(l.c) && PIC_HEX.test(l.s) && typeof l.d === 'string' && PIC_D.test(l.d)) s += `<path fill="${l.c}" stroke="${l.s}" stroke-width="${f(Math.min(20, +l.w || 0))}" stroke-linejoin="round" fill-rule="evenodd" d="${l.d}"/>`;
   return `<g transform="translate(${f(-w / 2)},${f(-h / 2)}) scale(${Math.round(k * 10000) / 10000})">${s}</g>`;
 }
-const DRAW = { conv, curve, pe, prox, dist, vision, scale, machine, rig, button, selector, estop, lamp, pot, display, textdisp, alarm, tx, src, sink, filler, doser, capper, labeler, palletizer, wrapper, pusher, robot, fan, light, panel, tank, valve, pump, pipe, text, pic };
+const DRAW = { conv, curve, pe, prox, dist, vision, scale, machine, rig, button, selector, estop, lamp, pot, display, textdisp, alarm, tx, src, sink, filler, doser, capper, labeler, palletizer, wrapper, pusher, robot, fan, drive, axis, light, panel, tank, valve, pump, pipe, text, pic };
 /* which drawing layer: base (under products) or top (over products) */
 const LAYER = { machine: 'top', rig: 'top', src: 'top', sink: 'top', pe: 'top', prox: 'top', dist: 'top', vision: 'top', scale: 'top', filler: 'top', doser: 'top', capper: 'top', labeler: 'top', palletizer: 'top', wrapper: 'top', pusher: 'top', robot: 'top' };
 
@@ -611,6 +654,8 @@ function idle(el) {
   if (el.type === 'tank') return { l: el.lvl == null ? 0.5 : el.lvl };
   if (el.type === 'panel') return {};
   if (el.type === 'dist') return { v: 0 };
+  if (el.type === 'drive') return { rpm: 0 };
+  if (el.type === 'axis') return { p: 0 };
   if (el.type === 'scale') return { g: 0 };
   return { pos: 0 };
 }
@@ -647,6 +692,8 @@ function frames(el) {
   else if (t === 'labeler') { L.push({ cmd: false, ang: 0 }); for (let i = 0; i < 3; i++) L.push({ cmd: true, ang: i * 40 }); }
   else if (t === 'wrapper') { L.push({ cmd: false, fx: 0 }); for (const x of [-30, 0, 30]) L.push({ cmd: true, fx: x }); }
   else if (t === 'fan') for (let i = 0; i < 4; i++) L.push({ ang: i * 22.5 });
+  else if (t === 'drive') { L.push({ run: false, ang: 0, rpm: 0 }); for (let i = 0; i < 3; i++) L.push({ run: true, ang: i * 30, rpm: el.rpm || 1450 }); L.push({ flt: true, ang: 0, code: '' }); }
+  else if (t === 'axis') for (let i = 0; i <= 10; i++) L.push({ p: i / 10, homed: true });
   else if (t === 'rig') L.push({ run: false, fb: false }, { run: true, fb: true, ang: 60 });
   else if (t === 'light') for (let i = 0; i < 8; i++) L.push({ R: !!(i & 4), Y: !!(i & 2), G: !!(i & 1) });
   else if (t === 'tank') for (let i = 0; i <= 10; i++) L.push({ l: i / 10, lsh: i >= 9, lsl: i <= 1, uid: '-' + i });
@@ -660,6 +707,7 @@ function frames(el) {
 function dyn(el, s, a) {
   if (el.type === 'tank') { const h = el.h || 120; return Object.assign({ y0: -h / 2, h }, s); }
   if (el.type === 'pusher') return Object.assign({ stroke: (a ? a.bw : 40) + 14 }, s);
+  if (el.type === 'axis') return Object.assign({ axL: (el.len || 400) / PB.MM }, s);
   if (el.type === 'machine') return Object.assign({ mstroke: el.stroke || (el.move === 'across' ? 26 : 17) }, s);
   if (el.type === 'rig') return Object.assign({ xL: el.x_on ? (el.xLen || 120) : 0, yL: el.y_on ? (el.yLen || 40) : 0, zL: el.z_on ? (el.zLen || 50) : 0 }, s);
   if (el.type === 'selector') { const n = Math.max(2, String(el.labels || 'MAN|AUTO').split('|').length); return Object.assign({ sang: -45 + (s.sel || 0) * 90 / (n - 1) }, s); }

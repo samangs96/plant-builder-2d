@@ -250,6 +250,27 @@ P.pid = {
     { id: 'LT2', type: 'light', x: 1150, y: 630 },
   ],
 };
+P.drives = {
+  name: 'Drives, servo and encoder', w: 1400, h: 760, els: [
+    { id: 'TX1', type: 'text', x: 40, y: 46, text: 'Drives, servo and encoder', size: 26 },
+    { id: 'TX2', type: 'text', x: 40, y: 72, text: 'Conveyor on a VFD with an encoder, a mixer drive with condition monitoring, a fan on a contactor and a servo axis.', size: 14 },
+    { id: 'SRC1', type: 'src', x: 80, y: 200, prod: 'carton', every: 2.2, bad: 0, ctl: 'auto' },
+    { id: 'CV1', type: 'conv', x: 80, y: 200, a: 0, len: 560, speed: 90, bw: 44, drv: 'vfd', dsp: 70, enc: true, ppmm: 10 },
+    { id: 'EX1', type: 'sink', x: 640, y: 200, cnt: true },
+    { id: 'PE1', type: 'pe', x: 520, y: 200, kind: 'diffuse', laser: false, inv: false, fault: 'none' },
+    { id: 'MOT1', type: 'drive', x: 220, y: 420, label: 'Mixer', drive: 'vfd', rev: true, rpm: 1450, amps: 15, ramp: 3, load: 70, tool: 'mixer', mon: true, enc: true, ppr: 1024, wear: 'bearing', dsp: 80 },
+    { id: 'MOT2', type: 'drive', x: 220, y: 620, label: 'Exhaust fan', drive: 'dol', rev: false, rpm: 2900, amps: 4.2, ramp: 1, load: 55, tool: 'fan', mon: true, enc: false, ppr: 1024, wear: 'none', dsp: 100 },
+    { id: 'AX1', type: 'axis', x: 520, y: 470, a: 0, label: 'Servo axis', len: 600, vmax: 300, acc: 1500, jog: true, enc: true, ppmm: 100, fault: 'none' },
+    { id: 'D1', type: 'display', x: 960, y: 230, label: 'BELT SPEED', src: 'CV1_SpdAct', style: 'bar', x0: 0, x1: 27648, y0: 0, y1: 100, dec: 0, unit: '%', lo: '', hi: '' },
+    { id: 'D2', type: 'display', x: 1090, y: 230, label: 'MIXER', src: 'MOT1_SpdAct', style: 'gauge', x0: 0, x1: 27648, y0: 0, y1: 1450, dec: 0, unit: 'rpm', lo: '', hi: '' },
+    { id: 'D3', type: 'display', x: 1230, y: 230, label: 'VIBRATION', src: 'MOT1_Vib', style: 'digits', x0: 0, x1: 10, y0: 0, y1: 1, dec: 1, unit: 'mm/s', lo: '', hi: '4.5' },
+    { id: 'D4', type: 'display', x: 960, y: 430, label: 'AXIS', src: 'AX1_PosAct', style: 'digits', x0: 0, x1: 100, y0: 0, y1: 1, dec: 1, unit: 'mm', lo: '', hi: '' },
+    { id: 'D5', type: 'display', x: 1090, y: 430, label: 'MIXER TEMP', src: 'MOT1_Temp', style: 'gauge', x0: 0, x1: 150, y0: 0, y1: 150, dec: 0, unit: '°C', lo: '', hi: '110' },
+    { id: 'AL1', type: 'alarm', x: 1230, y: 430, text: 'Mixer drive fault', src: 'MOT1_Fault' },
+    { id: 'OP1', type: 'panel', x: 1000, y: 630 },
+    { id: 'LT1', type: 'light', x: 1150, y: 630 },
+  ],
+};
 P.empty = { name: 'New plant', w: 1400, h: 760, els: [] };
 root.PB_PRESETS = P;
 })(typeof window !== 'undefined' ? window : globalThis);

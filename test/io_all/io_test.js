@@ -75,14 +75,18 @@ class Agent {
 
     // signals and their Modbus numbers (same rule as drivers/modbus.js)
     const sigs = await ev(() => { const a = window.PBHMI.ioAddresses(window.PBAPP.scene()); return window.PBAPP.sim().sig.map((s) => ({ tag: s.tag, plc: s.plc, d: s.d, t: s.t, a: a[s.tag], el: s.el.id, type: s.el.type })); });
-    const num = (s) => { let m = /^%([IQ])(\d+)\.([0-7])$/.exec(s.a); if (m) return +m[2] * 8 + +m[3]; m = /^%([IQ])W(\d+)$/.exec(s.a); return m ? Math.floor(+m[2] / 2) : -1; };
+    const num = (s) => { let m = /^%([IQ])(\d+)\.([0-7])$/.exec(s.a); if (m) return +m[2] * 8 + +m[3]; m = /^%([IQ])[WD](\d+)$/.exec(s.a); return m ? Math.floor(+m[2] / 2) : -1; };
+    const W2 = { DInt: 1, DWord: 1 }; // 32-bit values: two registers, high word first (drivers/modbus.js default)
     const area = (s) => (s.d === 'I' ? (s.t === 'Bool' ? 'di' : 'ir') : (s.t === 'Bool' ? 'co' : 'hr'));
     for (const s of sigs) { s.nm = s.tag.slice(s.el.length + 1); s.n = num(s); s.ar = area(s); }
     const by = {}; for (const s of sigs) by[s.tag] = s;
     const used = {}; let clash = 0;
-    for (const s of sigs) { const k = s.ar + s.n; if (s.n < 0) { rec(s.el, s.tag + ' has an address', false, s.a); continue; } if (used[k]) { clash++; rec(s.el, s.tag + ' address unique', false, 'same as ' + used[k]); } used[k] = s.tag; }
+    for (const s of sigs) {
+      if (s.n < 0) { rec(s.el, s.tag + ' has an address', false, s.a); continue; }
+      for (const n of W2[s.t] ? [s.n, s.n + 1] : [s.n]) { const k = s.ar + n; if (used[k]) { clash++; rec(s.el, s.tag + ' address unique', false, 'same as ' + used[k]); } used[k] = s.tag; }
+    }
     rec('-', `all ${sigs.length} signals have their own Modbus number`, clash === 0, clash + ' clashes');
-    const size = { di: 1, ir: 1, co: 1, hr: 1 }; for (const s of sigs) size[s.ar] = Math.max(size[s.ar], s.n + 1);
+    const size = { di: 1, ir: 1, co: 1, hr: 1 }; for (const s of sigs) size[s.ar] = Math.max(size[s.ar], s.n + (W2[s.t] ? 2 : 1));
 
     const ag = new Agent();
     await ag.ask(Object.assign({ cmd: 'cfg' }, size));
@@ -94,11 +98,13 @@ class Agent {
     rec('-', 'Plant Builder sees the PLC polling', /Connected/.test(st2), st2);
 
     const get = async () => ag.ask({ cmd: 'get' });
-    const valI = (im, s) => (s.t === 'Bool' ? !!im.di[s.n] : im.ir[s.n]);
+    const valI = (im, s) => (s.t === 'Bool' ? !!im.di[s.n] : W2[s.t] ? ((im.ir[s.n] & 0xffff) * 65536 + (im.ir[s.n + 1] & 0xffff)) | 0 : im.ir[s.n]);
     const outs = {}; // current PLC outputs by tag
     const q = async (tagOrObj, v) => {
-      const o = typeof tagOrObj === 'string' ? { [tagOrObj]: v } : tagOrObj, co = {}, hr = {};
-      for (const [t, val] of Object.entries(o)) { const s = by[t]; if (!s) throw new Error('no signal ' + t); outs[t] = val; if (s.t === 'Bool') co[s.n] = val ? 1 : 0; else hr[s.n] = val | 0; }
+      const o = Object.assign({}, typeof tagOrObj === 'string' ? { [tagOrObj]: v } : tagOrObj), co = {}, hr = {};
+      /* a conveyor on a frequency converter needs a speed too: full speed unless the test sets one */
+      for (const t of Object.keys(o)) { const s = by[t]; if (s && s.nm === 'Run' && (s.type === 'conv' || s.type === 'curve') && by[s.el + '_Speed'] && !(s.el + '_Speed' in o)) o[s.el + '_Speed'] = o[t] ? 27648 : 0; }
+      for (const [t, val] of Object.entries(o)) { const s = by[t]; if (!s) throw new Error('no signal ' + t); outs[t] = val; if (s.t === 'Bool') co[s.n] = val ? 1 : 0; else if (W2[s.t]) { const u = val | 0; hr[s.n] = (u >> 16); hr[s.n + 1] = ((u & 0xffff) << 16) >> 16; } else hr[s.n] = val | 0; }
       await ag.ask({ cmd: 'set', co, hr });
     };
     const allOff = async () => { const o = {}; for (const s of sigs) if (s.d === 'Q') o[s.tag] = s.t === 'Bool' ? false : 0; await q(o); };
@@ -111,7 +117,8 @@ class Agent {
 
     // ---------- A: transport, every signal, both directions ----------
     const Isigs = sigs.filter((s) => s.d === 'I'), Qsigs = sigs.filter((s) => s.d === 'Q');
-    const patI = [(s, k) => (s.t === 'Bool' ? k % 2 === 0 : 100 + 7 * k), (s, k) => (s.t === 'Bool' ? k % 2 === 1 : -(100 + 7 * k)), (s, k) => (s.t === 'Bool' ? k % 3 === 0 : [32767, -32768, 0, 27648][k % 4])];
+    const patI = [(s, k) => (s.t === 'Bool' ? k % 2 === 0 : 100 + 7 * k), (s, k) => (s.t === 'Bool' ? k % 2 === 1 : -(100 + 7 * k)),
+      (s, k) => (s.t === 'Bool' ? k % 3 === 0 : W2[s.t] ? [2000000000, -2000000000, 123456, -70000][k % 4] : [32767, -32768, 0, 27648][k % 4])];
     let badA = 0;
     for (const [pi, pat] of patI.entries()) {
       const f = {}; Isigs.forEach((s, k) => { f[s.tag] = pat(s, k); });
@@ -158,8 +165,10 @@ class Agent {
         if (T === 'conv' || T === 'curve') {
           const p = await ev((a) => window.__T.putLane(a[0], 5, 'bottle', 0), [id]);
           const s0 = (await prod(p)).s, o0 = (await E(id)).off, out0 = (await ev(() => window.__T.stats())).out;
-          await q(id + '_Run', true); await sleep(simMs(0.6));
+          if (has(id + '_Speed')) { await q({ [id + '_Run']: true, [id + '_Speed']: 27648 }); await sleep(simMs(1.1)); } else await q(id + '_Run', true);
+          await sleep(simMs(0.6));
           const p1 = await prod(p), o1 = (await E(id)).off, out1 = (await ev(() => window.__T.stats())).out;
+          if (has(id + '_SpdAct')) { const sa = await waitI(id + '_SpdAct', (v) => v >= 27348, simMs(1.5)); rec(id, 'Speed = 100 %: SpdAct 100 %', sa.ok, `SpdAct ${sa.v}`); }
           rec(id, 'Run = 1: belt and product move', o1 > o0 && (p1 ? p1.s > s0 + 5 || p1.lane !== id : out1 > out0), `off ${o0.toFixed(0)}->${o1.toFixed(0)}, s ${s0.toFixed(0)}->${p1 ? p1.s.toFixed(0) + ' on ' + p1.lane : 'left through the exit'}`);
           await q(id + '_Run', false); await sleep(400);
           const p2 = await prod(p); await sleep(simMs(0.5)); const p3 = await prod(p);
@@ -504,6 +513,24 @@ class Agent {
           await q(id + '_Run', true); const fb = await waitI(id + '_FB', (v) => v === true, simMs(1.2));
           const e1 = await E(id); rec(id, 'Run = 1: runs, FB = 1, pumps', fb.ok && (e1.q > 0 || (!el.from && !el.to)), `FB ${fb.v} q ${e1.q}`);
           await q(id + '_Run', false); const f2 = await waitI(id + '_FB', (v) => v === false, simMs(1.2)); rec(id, 'Run = 0: FB = 0', f2.ok, f2.v);
+        } else if (T === 'drive') {
+          const vfd = el.drive !== 'dol', run = vfd ? '_Running' : '_FB';
+          await q(vfd ? { [id + '_Run']: true, [id + '_Speed']: 13824 } : { [id + '_Run']: true });
+          const r = await waitI(id + run, (v) => v === true, simMs(1.5)); rec(id, `Run = 1: motor turns (${run.slice(1)} = 1)`, r.ok, r.v);
+          if (vfd) { const sp = await waitI(id + '_SpdAct', (v) => Math.abs(v - 13824) <= 300, simMs((el.ramp || 2) * 1.2 + 1)); rec(id, 'Speed = 50 %: SpdAct goes to 50 %', sp.ok, `SpdAct ${sp.v}`); }
+          if (has(id + '_Current')) { const c = await waitI(id + '_Current', (v) => v > 0, simMs(1)); rec(id, 'Current > 0 while running', c.ok, c.v); }
+          if (has(id + '_Enc')) { const e0 = await waitI(id + '_Enc', () => true, 300); await sleep(simMs(0.5)); const e1 = await waitI(id + '_Enc', (v) => v !== e0.v, simMs(1)); rec(id, 'encoder counts', e1.ok, `${e0.v} -> ${e1.v}`); }
+          await q(id + '_Run', false); const s = await waitI(id + run, (v) => v === false, simMs((el.ramp || 2) * 1.3 + 1)); rec(id, 'Run = 0: stops', s.ok, s.v);
+        } else if (T === 'axis') {
+          await q({ [id + '_Enable']: true }); const rd = await waitI(id + '_Ready', (v) => v === true, simMs(0.5)); rec(id, 'Enable = 1: Ready', rd.ok, rd.v);
+          await q(id + '_Home', true); const hm = await waitI(id + '_Homed', (v) => v === true, simMs((el.len || 400) / ((el.vmax || 250) * 0.25) + 2)); await q(id + '_Home', false);
+          rec(id, 'Home: Homed = 1 at 0', hm.ok, hm.v);
+          const tgt = Math.round((el.len || 400) * 50);
+          await q({ [id + '_PosSet']: tgt, [id + '_VelSet']: 0 }); await sleep(300); await q(id + '_Start', true);
+          const ip = await waitI(id + '_PosAct', (v) => v === tgt, simMs((el.len || 400) / (el.vmax || 250) + 2)); await q(id + '_Start', false);
+          rec(id, `Start: moves to PosSet ${tgt / 100} mm`, ip.ok, `PosAct ${ip.v}`);
+          const ipb = await waitI(id + '_InPos', (v) => v === true, simMs(1)); rec(id, 'InPos = 1 at the target', ipb.ok, ipb.v);
+          await q(id + '_Enable', false);
         } else if (T === 'tx') {
           // the transmitter sends what the plant has: compare with the value the simulation computes, in two plant states
           const r1 = await matchNow(id + '_Val', 0.01, 3), exp1 = r1.exp;

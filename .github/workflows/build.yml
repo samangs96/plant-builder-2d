@@ -64,6 +64,9 @@ jobs:
       - name: Machine from parts tests
         run: node test/asm_check.js
 
+      - name: Drive, servo and encoder tests
+        run: node test/drive_test.js
+
       - name: Install app dependencies
         working-directory: winapp
         run: npm ci --omit=dev

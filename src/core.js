@@ -125,6 +125,8 @@ const CAT = {
   alarm:  { name: 'Alarm', pre: 'AL', kind: 'free', def: { text: 'Tank level high', src: '' } },
   tx:     { name: 'Transmitter', pre: 'TT', kind: 'free', def: { meas: 'temp', target: '', fmt: 's7', range: 0 } },
   fan:    { name: 'Fan', pre: 'FAN', kind: 'free', def: { size: 1 } },
+  drive:  { name: 'Motor with drive', pre: 'MOT', kind: 'free', def: { label: 'Motor', drive: 'vfd', rev: false, rpm: 1450, amps: 7.5, ramp: 2, load: 60, tool: 'fan', mon: true, enc: false, ppr: 1024, wear: 'none', dsp: 75 } },
+  axis:   { name: 'Servo axis', pre: 'AX', kind: 'free', rot: 1, def: { a: 0, label: 'Axis', len: 400, vmax: 250, acc: 1000, jog: true, enc: false, ppmm: 100, fault: 'none' } },
   light:  { name: 'Stack light', pre: 'LT', kind: 'free', def: {} },
   panel:  { name: 'Operator panel', pre: 'OP', kind: 'free', def: {} },
   tank:   { name: 'Tank', pre: 'TK', kind: 'free', def: { w: 80, h: 120, cap: 1000, lvl: 0.5, liq: '#4fc3f7', heat: false, tsp: 60, hm: 0 } },
@@ -147,7 +149,11 @@ function sigsAll(el) {
   const t = el.type, s = [];
   const q = (n, desc, ty) => s.push({ n, d: 'Q', t: ty || 'Bool', desc });
   const i = (n, desc, ty) => s.push({ n, d: 'I', t: ty || 'Bool', desc });
-  if (t === 'conv' || t === 'curve') { q('Run', 'Conveyor motor run'); if (el.enc) i('Enc', `Encoder, ${el.ppmm || 1} pulses per mm of belt travel (counts up, wraps like a DINT)`, 'DInt'); }
+  if (t === 'conv' || t === 'curve') {
+    q('Run', 'Conveyor motor run');
+    if (el.drv === 'vfd') { q('Speed', `Belt speed set point (drive), 0..27648 = 0..${Math.round((el.speed || 80) * MM)} mm/s (100 %)`, 'Int'); i('SpdAct', 'Actual belt speed, 0..27648 = 0..100 %', 'Int'); }
+    if (el.enc) i('Enc', `Encoder, ${el.ppmm || 1} pulses per mm of belt travel (counts up, wraps like a DINT)`, 'DInt');
+  }
   else if (t === 'src') { if (el.ctl === 'plc') q('Feed', 'Feeder enable'); }
   else if (t === 'sink') { if (el.cnt) i('Cnt', 'Products that left the line here (counter)', 'DInt'); }
   else if (t === 'pe') i('Out', `${PE_KIND[el.kind] || 'Diffuse'} photo-eye${el.laser ? ' (laser)' : ''}, ${el.inv ? 'NC: 0' : 'NO: 1'} = product seen`);
@@ -224,6 +230,29 @@ function sigsAll(el) {
     if (el.m_on !== false) { q('M_Run', `Motor run (${el.tool || 'tool'})`); if (el.m_rev) q('M_Rev', 'Motor reverse'); i('M_FB', 'Motor running feedback'); }
   }
   else if (t === 'fan') q('Run', 'Fan run');
+  else if (t === 'drive') {
+    /* motor with a starter (DOL) or a frequency converter (VFD); speeds are 0..27648 = 0..rated speed */
+    const vfd = el.drive !== 'dol', rpm = el.rpm || 1450;
+    q('Run', vfd ? 'Drive run (ON command)' : 'Contactor on (direct on line)');
+    if (el.rev) q('Rev', vfd ? 'Reverse direction' : 'Reverse contactor (direction)');
+    q('Reset', vfd ? 'Fault reset (rising edge)' : 'Motor protection reset (rising edge)');
+    if (vfd) q('Speed', `Speed set point, 0..27648 = 0..${rpm} rpm`, 'Int');
+    if (vfd) { i('Ready', 'Drive ready (switched on, no fault)'); i('Running', 'Motor turning'); i('Fault', 'Drive fault'); i('Code', 'Fault code: 0 none, 1 overcurrent, 2 motor overtemperature, 3 bearing damage (vibration), 4 encoder', 'Int'); i('SpdAct', `Actual speed, 0..27648 = 0..${rpm} rpm`, 'Int'); }
+    else { i('FB', 'Contactor feedback, motor running'); i('Trip', 'Motor protection tripped (1 = tripped)'); }
+    if (el.mon !== false) { i('Current', `Motor current in 0.1 A (rated ${el.amps || 7.5} A = ${Math.round((el.amps || 7.5) * 10)})`, 'Int'); i('Temp', 'Winding temperature in °C', 'Int'); i('Vib', 'Vibration velocity in 0.1 mm/s (ISO 10816: > 71 = 7.1 mm/s is bad)', 'Int'); }
+    if (el.enc) i('Enc', `Encoder on the motor shaft, ${(el.ppr || 1024) * 4} counts per revolution (4x ${el.ppr || 1024} ppr, wraps like a DINT)`, 'DInt');
+  }
+  else if (t === 'axis') {
+    /* linear servo axis: positions in 0.01 mm, like a drive with a position controller (no PROFIdrive telegram) */
+    const L = el.len || 400;
+    q('Enable', 'Servo enable (power on)'); q('Reset', 'Fault reset (rising edge)'); q('Home', 'Start homing (rising edge), goes to 0 mm');
+    q('Start', 'Start the move to PosSet (rising edge)'); if (el.jog !== false) { q('JogP', 'Jog + while 1'); q('JogN', 'Jog - while 1'); }
+    q('PosSet', `Target position in 0.01 mm, 0..${L * 100} = 0..${L} mm`, 'DInt'); q('VelSet', `Speed in mm/s, 0 = maximum ${el.vmax || 250} mm/s`, 'Int');
+    i('Ready', 'Enabled and no fault'); i('Homed', 'Reference position known'); i('InPos', 'At the target position'); i('Busy', 'Moving (homing, positioning or jogging)');
+    i('Fault', 'Axis fault'); i('Code', 'Fault code: 0 none, 1 target outside 0..length, 2 start without homing, 3 following error (axis blocked)', 'Int');
+    i('PosAct', 'Actual position in 0.01 mm', 'DInt'); i('VelAct', 'Actual speed in mm/s (signed)', 'Int');
+    if (el.enc) i('Enc', `Encoder, ${el.ppmm || 100} counts per mm (wraps like a DINT)`, 'DInt');
+  }
   else if (t === 'light') { q('R', 'Red lamp'); q('Y', 'Yellow lamp'); q('G', 'Green lamp'); }
   else if (t === 'panel') { i('Start', 'Start button, NO'); i('Stop', 'Stop button, NC (0 = pressed)'); i('EStop', 'Emergency stop, NC (0 = pressed)'); }
   else if (t === 'tank') { i('Lvl', 'Level, 0..27648 = 0..100 %', 'Int'); i('LSH', 'Level switch high, 1 at >= 90 %'); i('LSL', 'Level switch low, 1 at <= 10 %'); if (el.heat) { if (el.hpwr) q('HeatPwr', 'Heater power, 0..27648 = 0..100 %', 'Int'); else q('Heat', 'Heater on'); } }
@@ -446,6 +475,10 @@ class Sim {
     this.panel = this.scene.els.find(e => e.type === 'panel') || null;
     this.robots = this.scene.els.filter(e => e.type === 'robot' && this.att[e.id]);
     this.rigs = this.scene.els.filter(e => e.type === 'rig');
+    this.drives = this.scene.els.filter(e => e.type === 'drive');
+    this.axes = this.scene.els.filter(e => e.type === 'axis');
+    for (const d of this.drives) { const e = this.es[d.id]; if (e.T == null) Object.assign(e, { T: 25, w: 0, spd: 0, cur: 0, vib: 0, code: 0, oc: 0, enc: 0, rTime: 0, rst: false }); }
+    for (const x of this.axes) { const e = this.es[x.id]; if (e.ap == null) Object.assign(e, { ap: (x.len || 400) * 0.3, av: 0, homed: false, code: 0, mode: '', tgt: 0, vs: 0, inpos: false, blk: 0, enc: 0, eS: false, eH: false, eR: false }); }
     this.asms = root.PBASM ? this.scene.els.filter(e => e.type === 'asm') : [];
     for (const m of this.asms) root.PBASM.init(this, m, this.es[m.id]);
     for (const L of this.lanes) L.xstops = [];
@@ -477,11 +510,20 @@ class Sim {
     for (const f of this.fixQ || []) Q[f.tag] = f.v;
     /* forced outputs win over the program, like a force table */
     for (const t in this.force) if (t in Q) Q[t] = this.force[t];
-    for (const L of this.lanes) { L.run = !!Q[L.id + '_Run']; if (L.run) { es[L.id].off += L.el.speed * dt; if (L.el.enc) es[L.id].enc = (es[L.id].enc || 0) + L.el.speed * dt * MM * (L.el.ppmm || 1); } }
+    for (const L of this.lanes) {
+      const el = L.el, e = es[L.id], on = !!Q[L.id + '_Run'];
+      /* a conveyor on a frequency converter ramps to its speed set point in 1 s */
+      if (el.drv === 'vfd') { const tg = on ? clamp((+Q[L.id + '_Speed'] || 0) / RAW, 0, 1) : 0; e.vf = (e.vf || 0) + clamp(tg - (e.vf || 0), -dt, dt); }
+      else e.vf = on ? 1 : 0;
+      L.v = (el.speed || 0) * e.vf;
+    }
+    for (const L of this.lanes) { L.run = L.v > 0.01; if (L.run) { es[L.id].off += L.v * dt; if (L.el.enc) es[L.id].enc = (es[L.id].enc || 0) + L.v * dt * MM * (L.el.ppmm || 1); } }
     for (const m of this.mfree) this.machineMove(m, stDef(m), es[m.id], dt);
     for (const L of this.lanes) L.xstops = [];
     for (const m of this.asms) root.PBASM.move(this, m, es[m.id], dt);
     for (const r of this.rigs) this.rigMove(r, es[r.id], dt);
+    for (const d of this.drives) this.driveMove(d, es[d.id], dt);
+    for (const x of this.axes) this.axisMove(x, es[x.id], dt);
     for (const st of this.stations) {
       const e = es[st.id], d = stDef(st);
       e.cmd = !!Q[st.id + '_' + d.cmd];
@@ -508,7 +550,7 @@ class Sim {
     const gone = new Set();
     for (const L of this.lanes) {
       if (!L.run) continue;
-      const v = L.el.speed, arr = L.prods.slice();
+      const v = L.v, arr = L.prods.slice();
       for (let k = 0; k < arr.length; k++) {
         const p = arr[k];
         if (p.lane !== L || p.lift > 0.5) continue;
@@ -624,6 +666,71 @@ class Sim {
       e.pos = clamp(e.pos + dir * r, 0, 1); e.cmd = ex;
     } else { e.cmd = !!Q[m.id + '_Run']; if (e.cmd) e.ang += (m.move === 'turn' ? 540 : 180) * dt; }
     e.ext = e.pos > 0.97; e.ret = e.pos < 0.03; e.dn = e.ext; e.up = e.ret;
+  }
+  /* Motor with a DOL starter or a VFD. Thermal, current and vibration values are simple models, enough to
+     test monitoring and maintenance logic: wear 'bearing' raises vibration and heat until the bearing fails,
+     'overload' runs the motor at 160 % of its set load, 'encoder' stops the encoder counting after a minute. */
+  driveMove(d, e, dt) {
+    const Q = this.Q, vfd = d.drive !== 'dol', In = d.amps || 7.5;
+    const rst = !!Q[d.id + '_Reset'];
+    if (rst && !e.rst && e.code && e.T < 110 && !(e.code === 3 && e.w >= 1)) { e.code = 0; e.oc = 0; }
+    e.rst = rst;
+    const on = !!Q[d.id + '_Run'] && !e.code, dir = d.rev && Q[d.id + '_Rev'] ? -1 : 1;
+    const tg = on ? dir * (vfd ? clamp((+Q[d.id + '_Speed'] || 0) / RAW, 0, 1) : 1) : 0;
+    const rate = e.code ? 1 / 3 : 1 / Math.max(0.1, vfd ? (d.ramp || 2) : 0.5), dv = clamp(tg - e.spd, -rate * dt, rate * dt);
+    e.spd += dv;
+    const s = Math.abs(e.spd), run = s > 0.02, acc = dt > 0 ? Math.abs(dv) / dt / rate : 0;
+    const load = clamp((d.load == null ? 60 : d.load) / 100 * (d.wear === 'overload' ? 1.6 : 1), 0, 3) + (d.wear === 'bearing' ? 0.25 * e.w : 0);
+    e.cur = run || acc > 0.05 ? In * (0.35 + 0.65 * load * Math.max(s, 0.15)) + In * (vfd ? 0.5 : 5) * acc : 0;
+    if (d.wear === 'bearing' && run) e.w = Math.min(1, e.w + dt * s / 300);
+    const goal = 25 + 75 * Math.pow(e.cur / In, 2) * (vfd ? 1 : 1.1) + 45 * e.w * (run ? 1 : 0);
+    e.T += (goal - e.T) * Math.min(1, dt / 90);
+    e.vib = run ? (0.6 + 1.2 * s) * (1 + 0.05 * Math.sin(this.t * 7)) + 18 * e.w * e.w * s : 0;
+    e.oc = e.cur > 2.2 * In && acc < 0.05 ? e.oc + dt : 0;
+    if (!e.code) { if (e.oc > 1) e.code = 1; else if (e.T > 140) e.code = 2; else if (e.w >= 1) e.code = 3; }
+    if (run) e.rTime += dt;
+    if (d.enc && !(d.wear === 'encoder' && e.rTime > 60)) e.enc += e.spd * (d.rpm || 1450) / 60 * (d.ppr || 1024) * 4 * dt;
+    e.ang = ((e.ang || 0) + e.spd * 720 * dt) % 360;
+  }
+  /* Servo axis: trapezoid moves with the set speed and acceleration. A move needs a reference (homing);
+     fault 'jam' blocks the axis at 60 % of its length, which shows up as a following error. */
+  axisMove(x, e, dt) {
+    const Q = this.Q, L = x.len || 400, vmax = x.vmax || 250, acc = x.acc || 1000;
+    const edge = (n, k) => { const v = !!Q[x.id + '_' + n], r = v && !e[k]; e[k] = v; return r; }, ap0 = e.ap;
+    if (edge('Reset', 'eR')) { e.code = 0; e.blk = 0; }
+    const en = !!Q[x.id + '_Enable'] && !e.code, hm = edge('Home', 'eH'), st = edge('Start', 'eS');
+    let vt = 0;
+    if (!en) e.mode = '';
+    else {
+      if (hm) { e.mode = 'home'; e.tgt = 0; e.vs = vmax * 0.25; e.homed = false; }
+      if (st) {
+        const p = (+Q[x.id + '_PosSet'] || 0) / 100, v = +Q[x.id + '_VelSet'] || 0;
+        if (!e.homed) e.code = 2; else if (p < 0 || p > L) e.code = 1;
+        else { e.mode = 'move'; e.tgt = p; e.vs = v > 0 ? Math.min(v, vmax) : vmax; e.inpos = false; }
+      }
+      const jp = x.jog !== false && !!Q[x.id + '_JogP'], jn = x.jog !== false && !!Q[x.id + '_JogN'];
+      if (jp !== jn) { e.mode = 'jog'; vt = (jp ? 1 : -1) * vmax * 0.25; }
+      else if (e.mode === 'jog') e.mode = '';
+      if (e.mode === 'home' || e.mode === 'move') {
+        const d = e.tgt - e.ap, stopV = Math.sqrt(2 * acc * Math.abs(d));
+        vt = Math.sign(d) * Math.min(e.vs, stopV);
+        /* arrived: within one step of the target at a speed the drive can stop from in one step */
+        if (Math.abs(d) <= Math.max(0.005, Math.abs(e.av) * dt * 1.01) && Math.abs(e.av) <= acc * dt * 2 + 1) {
+          e.ap = e.tgt; e.av = 0; vt = 0; if (e.mode === 'home') e.homed = true; else e.inpos = true; e.mode = '';
+        }
+      }
+    }
+    if (e.code) e.mode = '';
+    if (e.mode === 'move' || e.mode === 'jog' || e.mode === 'home') e.inpos = false;
+    e.av += clamp(vt - e.av, -acc * dt, acc * dt);
+    let np = e.ap + e.av * dt;
+    const lo = e.homed ? 0 : -L * 0.05, hi = e.homed ? L : L * 1.05;
+    if (np < lo || np > hi) { np = clamp(np, lo, hi); e.av = 0; }
+    if (x.fault === 'jam' && np > L * 0.6 && e.ap <= L * 0.6 + 0.01) { np = Math.min(np, L * 0.6); if (Math.abs(vt) > 1) { e.blk += dt; e.av = 0; } }
+    else e.blk = 0;
+    if (e.blk > 0.5 && !e.code) e.code = 3;
+    e.ap = np;
+    if (x.enc) e.enc += (e.ap - ap0) * (x.ppmm || 100);
   }
   /* machine kit: each axis travels its range in its time while + or - is on (both: stays); the motor spins up and
      reports its feedback after a short run-up */
@@ -821,6 +928,26 @@ class Sim {
   readI(s) {
     const e = this.es[s.el.id], el = s.el;
     if (SENS[el.type]) return this.readSens(s, el, e);
+    const dint = (v) => { const n = Math.round(v) % 4294967296; const u = n < 0 ? n + 4294967296 : n; return u >= 2147483648 ? u - 4294967296 : u; };
+    if (el.type === 'drive') {
+      const run = Math.abs(e.spd || 0) > 0.02;
+      switch (s.n) {
+        case 'Ready': return !e.code; case 'Running': return run; case 'Fault': return !!e.code; case 'Code': return e.code || 0;
+        case 'FB': return run && !e.code; case 'Trip': return !!e.code;
+        case 'SpdAct': return Math.round(clamp(Math.abs(e.spd || 0), 0, 1.2) * RAW);
+        case 'Current': return Math.round((e.cur || 0) * 10); case 'Temp': return Math.round(e.T == null ? 25 : e.T); case 'Vib': return Math.round((e.vib || 0) * 10);
+        case 'Enc': return dint(e.enc || 0);
+      }
+      return false;
+    }
+    if (el.type === 'axis') {
+      switch (s.n) {
+        case 'Ready': return !!this.Q[el.id + '_Enable'] && !e.code; case 'Homed': return !!e.homed; case 'InPos': return !!e.inpos && !e.mode;
+        case 'Busy': return !!e.mode; case 'Fault': return !!e.code; case 'Code': return e.code || 0;
+        case 'PosAct': return Math.round((e.ap || 0) * 100); case 'VelAct': return Math.round(e.av || 0); case 'Enc': return dint(e.enc || 0);
+      }
+      return false;
+    }
     if (s.n === 'Enc') { const n = Math.floor(e.enc || 0) % 4294967296; return n >= 2147483648 ? n - 4294967296 : n; }
     if (s.n === 'Cnt') return e.n || 0;
     if (el.type === 'asm') return root.PBASM ? root.PBASM.readI(this, el, e, s) : false;
@@ -841,7 +968,7 @@ class Sim {
       case 'Lvl': return Math.round(clamp(e.vol / (el.cap || 1000), 0, 1) * RAW);
       case 'LSH': return e.vol / (el.cap || 1000) >= 0.9; case 'LSL': return e.vol / (el.cap || 1000) <= 0.1;
       case 'ZSO': return e.pos > 0.98; case 'ZSC': return e.pos < 0.02;
-      case 'FB': return e.fb; case 'SpdAct': return Math.round(clamp(e.spin, 0, 1) * RAW);
+      case 'FB': return e.fb; case 'SpdAct': return Math.round(clamp(el.type === 'conv' || el.type === 'curve' ? (e.vf || 0) : e.spin, 0, 1) * RAW);
       case 'IsExt': return e.pos > 0.97; case 'IsRet': return e.pos < 0.03; case 'Pos': return Math.round(e.pos * RAW);
       case 'In': return el.nc ? !e.on : e.on;
       case 'P1': case 'P2': case 'P3': case 'P4': return e.sel === +s.n.slice(1) - 1;
@@ -938,7 +1065,20 @@ class Sim {
       else if (st === 5) { set('Z', 0); set('X', -1); set('Y', -1); if (at('X', 0) && at('Y', 0)) { st = 0; set('X', 0); set('Y', 0); } }
       e.seq = st;
     }
-    for (const L of this.lanes) Q[L.id + '_Run'] = run && !hold[L.id];
+    for (const L of this.lanes) { Q[L.id + '_Run'] = run && !hold[L.id]; if (L.el.drv === 'vfd') Q[L.id + '_Speed'] = Math.round((L.el.dsp == null ? 100 : L.el.dsp) / 100 * RAW); }
+    for (const d of this.drives || []) {
+      Q[d.id + '_Run'] = run; if (d.drive !== 'dol') Q[d.id + '_Speed'] = Math.round(clamp((d.dsp == null ? 75 : d.dsp) / 100, 0, 1) * RAW);
+      Q[d.id + '_Reset'] = false;
+    }
+    /* servo axis demo: home once, then move between 20 % and 80 % of the length, a short pause at each end */
+    for (const x of this.axes || []) {
+      const e = es[x.id], id = x.id, L = x.len || 400; e.dT = (e.dT || 0) + dt;
+      Q[id + '_Enable'] = true; Q[id + '_Start'] = false; Q[id + '_Home'] = false; Q[id + '_Reset'] = false;
+      if (e.code) { if (e.dT > 2) { Q[id + '_Reset'] = true; e.dT = 0; } continue; }
+      if (!run || e.mode) continue;
+      if (!e.homed) { Q[id + '_Home'] = true; e.dT = 0; continue; }
+      if (e.dT > 0.6) { e.dk = !e.dk; Q[id + '_PosSet'] = Math.round(L * (e.dk ? 0.8 : 0.2) * 100); Q[id + '_VelSet'] = 0; Q[id + '_Start'] = true; e.dT = 0; }
+    }
     for (const s of this.srcs) if (s.ctl === 'plc') Q[s.id + '_Feed'] = run;
     const estop = (this.panel ? es[this.panel.id].estop : false) || eAny;
     for (const el of this.scene.els) {
@@ -990,6 +1130,8 @@ class Sim {
     if (t === 'alarm') return { act: e.act, unack: e.unack, blink: Math.floor(this.t * 3) % 2 === 0 };
     if (t === 'tx') { const a = this.att[el.id]; return { v: a ? this.txValue(el) : null, unit: txUnit(el, a && a.tgt), tgt: a ? a.tgt : null }; }
     if (t === 'fan') return { ang: e.ang };
+    if (t === 'drive') return { ang: e.ang || 0, run: Math.abs(e.spd || 0) > 0.02, flt: !!e.code, rpm: Math.abs(e.spd || 0) * (el.rpm || 1450), cur: e.cur || 0, temp: e.T == null ? 25 : e.T, vib: e.vib || 0, code: e.code || 0 };
+    if (t === 'axis') return { p: clamp((e.ap || 0) / (el.len || 400), -0.05, 1.05), flt: !!e.code, busy: !!e.mode, homed: !!e.homed, mm: e.ap || 0 };
     if (t === 'light') return { R: !!Q[el.id + '_R'], Y: !!Q[el.id + '_Y'], G: !!Q[el.id + '_G'] };
     if (t === 'panel') return { start: e.start, stopP: e.stopP, estop: e.estop };
     if (t === 'tank') { const l = clamp(e.vol / (el.cap || 1000), 0, 1); return { l, lsh: l >= 0.9, lsl: l <= 0.1, heat: !!(el.heat && Q[el.id + '_Heat']), temp: e.temp }; }

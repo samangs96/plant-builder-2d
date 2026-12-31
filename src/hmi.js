@@ -80,6 +80,11 @@ function plan(scene, opt) {
   if (!used.length) used.push('bottle');
   let cw = 0, ch = 0;
   for (const t of used) { cw = Math.max(cw, PB.PRODUCTS[t].w + 14); ch = Math.max(ch, PB.PRODUCTS[t].h + 12); }
+  /* products whose picture is wider than the product (the open flaps of a carton) get a cell that fits the picture */
+  for (const t of used) if (!PB.PRODUCTS[t].long) for (let st = 0; st < 6; st++) {
+    const b = measure(ART.prod(t, st, false, 'm' + st));
+    if (b.w > 0) { cw = Math.max(cw, 2 * Math.max(-b.x, b.x + b.w) + 6); ch = Math.max(ch, 2 * Math.max(-b.y, b.y + b.h) + 6); }
+  }
   P.used = used; P.cell = { w: cw, h: ch };
   /* world bounds -> screen */
   let wb = null;
@@ -146,7 +151,8 @@ function plan(scene, opt) {
       continue;
     }
     const fr = framesFor(el, A, ptype), list = 'GL_' + el.id, ent = [];
-    const ana = PB.SENS[el.type] ? ANALOG(el) : el.type === 'machine' && el.apos ? el.id + '_Pos' : '';
+    const ana = PB.SENS[el.type] ? ANALOG(el) : el.type === 'machine' && el.apos ? el.id + '_Pos'
+      : el.type === 'drive' && el.drive !== 'dol' ? el.id + '_SpdAct' : el.type === 'axis' ? el.id + '_PosAct' : '';
     if (ana) P.objs.push({ name: el.id + '_V', kind: 'io', layer: 3, tag: ana, el, x: r.x, y: r.y + r.h + 1, w: Math.max(52, r.w), h: 16 });
     if (PB.SENS[el.type] && fr.length === 1) {
       const name = el.id;
@@ -214,7 +220,7 @@ function plan(scene, opt) {
   P.objs.unshift({ name: 'BG', kind: 'view', layer: 0, graphic: P.bgName, x: 0, y: 0, w: W, h: H });
   P.lists.forEach((l) => l.ent.sort((x, y) => x.v - y.v));
   /* PLC signals the animation reads */
-  P.anim = scene.els.filter((el) => ['conv', 'curve', 'fan', 'pump', 'pipe', 'light', 'tank', 'valve', 'vision', 'asm'].indexOf(el.type) >= 0 && P.objs.some((o) => o.el === el && o.kind === 'gio'));
+  P.anim = scene.els.filter((el) => ['conv', 'curve', 'fan', 'drive', 'axis', 'pump', 'pipe', 'light', 'tank', 'valve', 'vision', 'asm'].indexOf(el.type) >= 0 && P.objs.some((o) => o.el === el && o.kind === 'gio'));
   P.objs.sort((a, b) => a.layer - b.layer);
   return P;
 }
@@ -383,6 +389,11 @@ function tickIR(P, flav) {
     if (t === 'conv' || t === 'curve') body.push(cycOn(runOf[el.id]));
     else if (t === 'fan') body.push(IF(plc(el.id + '_Run', true), [L(fa, `${fa} + 1`), IF(`${fa} > 3`, [L(fa, '0')])]));
     else if (t === 'pump') body.push(cycOn(plc(el.id + '_FB', true)));
+    else if (t === 'drive') {
+      const dol = el.drive === 'dol';
+      body.push(IF(plc(el.id + (dol ? '_Trip' : '_Fault'), true), [L(fa, '4')], [cycOn(plc(el.id + (dol ? '_FB' : '_Running'), true))]));
+    }
+    else if (t === 'axis') body.push(L(fa, `floor(${plc(el.id + '_PosAct')} * 10 / ${Math.max(1, (el.len || 400) * 100)} + 0.5)`), IF(`${fa} < 0`, [L(fa, '0')]), IF(`${fa} > 10`, [L(fa, '10')]));
     else if (t === 'valve') body.push(IF(el.ctl === 'analog' ? `${plc(el.id + '_Pos')} > 1382` : plc(el.id + '_ZSO', true), [L(fa, '1')], [L(fa, '0')]));
     else if (t === 'light') body.push(L(fa, '0'), IF(plc(el.id + '_R', true), [L(fa, `${fa} + 4`)]), IF(plc(el.id + '_Y', true), [L(fa, `${fa} + 2`)]), IF(plc(el.id + '_G', true), [L(fa, `${fa} + 1`)]));
     else if (t === 'tank') body.push(L(fa, `floor(${plc(el.id + '_Lvl')} * 10 / ${RAW} + 0.5)`), IF(`${fa} < 0`, [L(fa, '0')]), IF(`${fa} > 10`, [L(fa, '10')]));
@@ -948,11 +959,48 @@ function plcKit(scene) {
     code.push('');
   }
   code.push('// Conveyors and feeders');
-  for (const L of A.lanes) code.push(`${io(L.id + '_Run')} := #LineRun${holdLanes.has(L.id) ? ` AND NOT #Hold_${L.id}` : ''};`);
+  for (const L of A.lanes) {
+    code.push(`${io(L.id + '_Run')} := #LineRun${holdLanes.has(L.id) ? ` AND NOT #Hold_${L.id}` : ''};`);
+    if (L.el.drv === 'vfd') code.push(`${io(L.id + '_Speed')} := ${Math.round((L.el.dsp == null ? 100 : L.el.dsp) / 100 * 27648)};   // belt speed ${L.el.dsp == null ? 100 : L.el.dsp} %`);
+  }
   for (const s of scene.els.filter((e) => e.type === 'src' && e.ctl === 'plc')) code.push(`${io(s.id + '_Feed')} := #LineRun;`);
   code.push('');
   for (const el of scene.els) {
-    if (el.type === 'fan') code.push(`${io(el.id + '_Run')} := #LineRun;`);
+    const x = (n) => io(el.id + '_' + n);
+    if (el.type === 'drive') {
+      const vfd = el.drive !== 'dol', flt = x(vfd ? 'Fault' : 'Trip');
+      code.push(`// ${el.id} ${vfd ? 'drive' : 'motor'} "${el.label || ''}": run with the line, stop on a fault; reset the fault while the line is stopped`);
+      code.push(`${x('Run')} := #LineRun AND NOT ${flt};`);
+      if (vfd) code.push(`${x('Speed')} := ${Math.round(Math.max(0, Math.min(100, el.dsp == null ? 75 : el.dsp)) / 100 * 27648)};   // ${el.dsp == null ? 75 : el.dsp} % of ${el.rpm || 1450} rpm`);
+      code.push(`${x('Reset')} := ${flt} AND NOT #LineRun;`);
+      if (el.mon !== false) {
+        vars.push(`      ${el.id}_Warn : Bool;   // ${el.id}: maintenance warning (vibration or temperature high)`);
+        code.push(`// ${el.id} condition monitoring: warn before it fails (vibration > 4.5 mm/s or winding > 110 °C)`,
+          `#${el.id}_Warn := ${x('Vib')} > 45 OR ${x('Temp')} > 110;`);
+      }
+      code.push('');
+    }
+    else if (el.type === 'axis') {
+      const L = el.len || 400, p1 = Math.round(L * 20), p2 = Math.round(L * 80), id = el.id;
+      vars.push(`      ${id}_Seq : Int;   // step of axis ${id}`, `      ${id}_Dwell : TON_TIME;   // pause of ${id} at each end`);
+      code.push(`// ${id} servo axis "${el.label || ''}": home once, then move between ${p1 / 100} mm and ${p2 / 100} mm.`,
+        `// Commands are held until the axis answers (Busy), so a fast PLC cycle does not miss them.`,
+        `${x('Enable')} := TRUE;`, `${x('VelSet')} := 0;   // 0 = maximum speed`,
+        `IF ${x('Fault')} THEN`, `    #${id}_Seq := 0;`, 'END_IF;',
+        `CASE #${id}_Seq OF`,
+        `    0:  ${x('Start')} := FALSE;`, `        ${x('Home')} := FALSE;`, `        ${x('Reset')} := ${x('Fault')};`,
+        `        IF NOT ${x('Fault')} AND ${x('Ready')} AND #LineRun THEN`, `            IF ${x('Homed')} THEN`, `                #${id}_Seq := 2;`, '            ELSE', `                #${id}_Seq := 1;`, '            END_IF;', '        END_IF;',
+        `    1:  ${x('Home')} := TRUE;`, `        IF ${x('Busy')} THEN`, `            #${id}_Seq := 10;`, '        END_IF;',
+        `    10: ${x('Home')} := FALSE;`, `        IF ${x('Homed')} AND NOT ${x('Busy')} THEN`, `            #${id}_Seq := 2;`, '        END_IF;',
+        `    2:  ${x('PosSet')} := ${p1};`, `        ${x('Start')} := TRUE;`, `        IF ${x('Busy')} THEN`, `            #${id}_Seq := 3;`, '        END_IF;',
+        `    3:  ${x('Start')} := FALSE;`, `        IF ${x('InPos')} THEN`, `            #${id}_Seq := 4;`, '        END_IF;',
+        `    4:  IF #${id}_Dwell.Q AND #LineRun THEN`, `            #${id}_Seq := 5;`, '        END_IF;',
+        `    5:  ${x('PosSet')} := ${p2};`, `        ${x('Start')} := TRUE;`, `        IF ${x('Busy')} THEN`, `            #${id}_Seq := 6;`, '        END_IF;',
+        `    6:  ${x('Start')} := FALSE;`, `        IF ${x('InPos')} THEN`, `            #${id}_Seq := 7;`, '        END_IF;',
+        `    7:  IF #${id}_Dwell.Q AND #LineRun THEN`, `            #${id}_Seq := 2;`, '        END_IF;',
+        'END_CASE;', `#${id}_Dwell(IN := #${id}_Seq = 4 OR #${id}_Seq = 7, PT := T#500MS);`, '');
+    }
+    else if (el.type === 'fan') code.push(`${io(el.id + '_Run')} := #LineRun;`);
     else if (el.type === 'light') code.push(`${io(el.id + '_G')} := #LineRun;`, `${io(el.id + '_Y')} := #Busy${esExpr ? ` OR (NOT #LineRun AND NOT ${esExpr})` : ''};`, `${io(el.id + '_R')} := ${esExpr || 'FALSE'};`);
     else if ((el.type === 'valve' && el.ctl === 'analog') || (el.type === 'pump' && el.vfd)) {
       /* analog actuator: a simple P controller on the tank level; replace it with your PID (PID_Compact in TIA Portal) */
