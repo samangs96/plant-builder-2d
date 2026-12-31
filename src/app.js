@@ -577,6 +577,7 @@ function renderProps() {
   h += `<label class="row"><span>Tag prefix</span><input type="text" id="fId" value="${esc(el.id)}" maxlength="16"></label>`;
   h += `<div class="row"><span>X / Y</span><span><input type="number" data-k="x" step="1" value="${el.x}"> <input type="number" data-k="y" step="1" value="${el.y}"></span></div>`;
   for (const f of PROPS[el.type] || []) if (!f.when || f.when(el)) h += field(f, el);
+  h += aiBlock(el);
   h += '<div class="btns">';
   if (k === 'lane' || cat.rot) h += '<button data-act="rl" title="Rotate −90° (Shift+R)">⟲ 90°</button><button data-act="rr" title="Rotate +90° (R)">⟳ 90°</button><button data-act="r-15">−15°</button><button data-act="r15">+15°</button>';
   if (el.type === 'curve') h += '<button data-act="flip">Flip turn</button>';
@@ -615,6 +616,9 @@ function renderProps() {
     else if (act === 'dup') dup(); else if (act === 'del') delSel();
     else if (act === 'pic') openPic(el);
     else if (act === 'asm') { if (window.PBASMEDIT) window.PBASMEDIT.open(el); }
+    else if (act === 'aiadd') addAgent(el);
+    else if (act.startsWith('aisel:')) { sel = act.slice(6); drawUI(); renderProps(); }
+    else if (act.startsWith('aimnt:')) { const ag = byId(act.slice(6)); if (ag && ag.target && PB.AI) { PB.AI.maintain(sim, ag.target); alertNote(`Maintenance done: ${ag.target} is like new and ${ag.id} learns it again.`); renderProps(); } }
     else if (act.startsWith('bp:')) {
       /* the usual push buttons in one click: label, color, contact, function */
       const P = { START: ['START', 'green', false, 'push', false], STOP: ['STOP', 'red', true, 'push', false], RESET: ['RESET', 'blue', false, 'push', false], ACK: ['ACK', 'white', false, 'push', false], MODE: ['MODE', 'yellow', false, 'latch', true] }[act.slice(3)];
@@ -625,6 +629,42 @@ function renderProps() {
   liveVals();
 }
 /* the element's signals: tick the ones that are wired to the PLC, click a value to test it */
+/* the AI agent of a device in its Properties: one click makes it (signals with free addresses, an HMI faceplate),
+   and it shows what the agent says now */
+function aiBlock(el) {
+  const AI = PB.AI; if (!AI) return '';
+  if (el.type === 'ai') {
+    if (!el.target) return '<div class="note blue">Pick the device it watches in <i>Watches</i>, or select a device and press <b>+ AI agent</b> there.</div>';
+    return `<div class="aibox" data-ai="${esc(el.id)}"><b>Says now:</b> <span class="aisay"></span><div class="btns"><button data-act="aisel:${esc(el.target)}">Show ${esc(el.target)}</button>` +
+      `<button data-act="aimnt:${esc(el.id)}" title="The device was serviced: its practice wear starts again from new and the agent learns its normal behaviour again (like a rising edge on ${esc(el.id)}_Relearn)">Maintenance done</button></div></div>`;
+  }
+  if (!AI.canWatch(el)) return '';
+  const ags = scene.els.filter((x) => x.type === 'ai' && x.target === el.id);
+  if (!ags.length) return `<div class="btns"><button data-act="aiadd" class="pri" title="Adds an AI agent next to it that watches it: Health, Warn, Alarm, RUL, Msg to the PLC and Relearn from the PLC, free addresses when your plant uses addresses, and a faceplate on the HMI">+ AI agent</button></div>`;
+  return ags.map((ag) => `<div class="aibox" data-ai="${esc(ag.id)}"><b>${esc(ag.id)} says:</b> <span class="aisay"></span><div class="btns"><button data-act="aisel:${esc(ag.id)}">Show ${esc(ag.id)}</button>` +
+    `<button data-act="aimnt:${esc(ag.id)}" title="The device was serviced: its practice wear starts again from new and the agent learns it again">Maintenance done</button></div></div>`).join('');
+}
+/* a spot for a new agent next to its device, not on other elements or conveyors */
+function agentSpot(el) {
+  const b = R.bbox(el.id) || { x: el.x - 30, y: el.y - 30, w: 60, h: 60 }, aw = 76, ah = 62;
+  const boxes = scene.els.filter((o) => o !== el).map((o) => R.bbox(o.id)).filter(Boolean);
+  const free = (x, y) => x - aw / 2 > 10 && y - ah / 2 > 10 && !boxes.some((q) => x - aw / 2 < q.x + q.w + 8 && q.x - 8 < x + aw / 2 && y - ah / 2 < q.y + q.h + 8 && q.y - 8 < y + ah / 2)
+    && !sim.lanes.some((L) => L.p.proj({ x, y }).d < 45);
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  for (const r of [0, 40, 80, 140, 220]) for (const [x, y] of [[b.x + b.w + aw / 2 + 12 + r, cy], [cx, b.y + b.h + ah / 2 + 12 + r], [cx, b.y - ah / 2 - 16 - r], [b.x - aw / 2 - 12 - r, cy],
+    [b.x + b.w + aw / 2 + 12 + r, b.y + b.h + ah / 2 + 12], [b.x - aw / 2 - 12 - r, b.y + b.h + ah / 2 + 12]]) { const p = { x: snap(x), y: snap(y) }; if (free(p.x, p.y)) return p; }
+  return { x: snap(b.x + b.w + aw / 2 + 12), y: snap(cy) };
+}
+function addAgent(dev) {
+  pushUndo();
+  const p = agentSpot(dev), ag = PB.make(scene, 'ai', p.x, p.y, { target: dev.id, label: 'AI agent' });
+  scene.els.push(ag);
+  /* the plant uses PLC addresses: the agent's signals get free ones (OPC UA and ADS find them by name) */
+  let n = 0;
+  if (window.PBHMI && Object.keys(window.PBHMI.ioAddresses(scene)).length) n = window.PBHMI.assignFree(scene, +scene.ioFrom || 0, new Set([ag.id]));
+  sel = ag.id; rebuild(); changed();
+  alertNote(`${ag.id} watches ${dev.id}: ${ag.id}_Health, _Warn, _Alarm, _RUL, _Msg to the PLC, ${ag.id}_Relearn from it${n ? `, ${n} free addresses` : ''}. It learns for ${ag.learn || 60} s of running, then reports.`);
+}
 function propSigs(el) {
   const all = PB.sigsAll(el); if (!all.length) return '';
   const nm = scene.names || {}, adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {}, used = all.filter((x) => !x.off).length;
@@ -1011,6 +1051,13 @@ function liveVals() {
     /* everything else takes a force (I/O tab and Properties alike); in manual mode a number Q takes a typed value */
     n.classList.toggle('fclick', !qb);
     n.classList.toggle('forced', s.tag in sim.force);
+  }
+  /* what each AI agent says, in Properties */
+  for (const n of document.querySelectorAll('.aibox[data-ai]')) {
+    const ag = byId(n.dataset.ai), M = ag && PB.AI && PB.AI.modelOf(sim, ag), sp = n.querySelector('.aisay'); if (!sp) continue;
+    const t = !M ? (mode === 'run' ? 'waiting for the device to run' : 'starts in Run') : `${PB.AI.msgText(M.msg == null ? (M.learned ? 0 : 1) : M.msg)}, health ${M.health} %${M.rul < 32767 ? `, ${M.rul} min left` : ''}${(M.warn || M.alarm) && M.why ? ' – ' + M.why : ''}`;
+    if (sp.textContent !== t) sp.textContent = t;
+    n.classList.toggle('warn', !!(M && M.warn && !M.alarm)); n.classList.toggle('alarm', !!(M && M.alarm));
   }
   const fn = $('fNote'); if (fn) { const k = Object.keys(sim.force).length; fn.style.display = k ? '' : 'none'; const c = $('fCnt'); if (c) c.textContent = k; }
   const ps = $('plcSt'); if (ps) ps.textContent = !ws ? 'Not connected.' : plcOk ? 'PLC connected.' : 'Bridge connected, PLC not reachable: ' + (plcErr || 'waiting');

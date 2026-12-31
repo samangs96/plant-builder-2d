@@ -267,6 +267,8 @@ function sigsAll(el) {
     i('Health', `Health of ${tg} in % (100 = like when it was learned)`, 'Int'); i('Warn', `${tg}: maintenance warning (unusual or rising vibration, heat or current)`);
     i('Alarm', `${tg}: alarm (limit reached or drive fault)`); i('RUL', `${tg}: minutes until a limit is reached at the current trend (32767 = no trend)`, 'Int');
     i('Learned', 'Normal behaviour learned');
+    i('Msg', 'What the agent says, as a code: ' + (root.PB.AI ? root.PB.AI.MSG.map((t, n) => n + ' ' + t).join(', ') : '0 OK'), 'Int');
+    q('Relearn', `Maintenance done (rising edge): ${tg} is repaired and its normal behaviour is learned again`);
   }
   else if (t === 'axis') {
     /* linear servo axis: positions in 0.01 mm, like a drive with a position controller (no PROFIdrive telegram) */
@@ -876,6 +878,13 @@ class Sim {
   }
   /* practice wear of a machine, station, valve or robot: 'slow' = after 10 good cycles each one 5 % slower (up to 4 x),
      'stuck' = it stops finishing after 8 cycles. The AI device agent should notice both. */
+  /* maintenance done on a device: its practice wear starts again from new, a tripped drive with a broken bearing
+     or encoder is repaired (the fault itself is reset by the PLC as usual) */
+  repair(id) {
+    const el = this.byId[id], e = this.es[id]; if (!el || !e) return;
+    e.wk = 1; e.wn = 0;
+    if (el.type === 'drive') { e.w = 0; e.rTime = 0; if (e.code === 3 || e.code === 4) e.code = 0; e.vib = Math.min(e.vib || 0, 1.5); }
+  }
   wearK(el) { const e = this.es[el.id]; return el.wear && el.wear !== 'none' && e ? (e.wk || 1) : 1; }
   wearDone(el) {
     const e = this.es[el.id]; if (!e || !el.wear || el.wear === 'none') return;
@@ -1255,7 +1264,7 @@ class Sim {
     if (t === 'tx') { const a = this.att[el.id]; return { v: a ? this.txValue(el) : null, unit: txUnit(el, a && a.tgt), tgt: a ? a.tgt : null }; }
     if (t === 'fan') return { ang: e.ang };
     if (t === 'drive') return { ang: e.ang || 0, run: Math.abs(e.spd || 0) > 0.02, flt: !!e.code, rpm: Math.abs(e.spd || 0) * (el.rpm || 1450), cur: e.cur || 0, temp: e.T == null ? 25 : e.T, vib: e.vib || 0, code: e.code || 0 };
-    if (t === 'ai') { const M = root.PB.AI && root.PB.AI.modelOf(this, el); return M ? { health: M.health, warn: M.warn, alarm: M.alarm, learned: M.learned } : { health: null }; }
+    if (t === 'ai') { const M = root.PB.AI && root.PB.AI.modelOf(this, el); return M ? { health: M.health, warn: M.warn, alarm: M.alarm, learned: M.learned, msg: root.PB.AI.msgText(M.msg == null ? (M.learned ? 0 : 1) : M.msg) } : { health: null }; }
     if (t === 'axis') return { p: clamp((e.ap || 0) / (el.len || 400), -0.05, 1.05), flt: !!e.code, busy: !!e.mode, homed: !!e.homed, mm: e.ap || 0 };
     if (t === 'light') return { R: !!Q[el.id + '_R'], Y: !!Q[el.id + '_Y'], G: !!Q[el.id + '_G'] };
     if (t === 'panel') return { start: e.start, stopP: e.stopP, estop: e.estop };

@@ -98,6 +98,7 @@ const DY = {
   axpos: (s) => ({ _text: s.mm == null ? '' : fnum(s.mm, 1) + ' mm' }),
   aihb: (s) => ({ fill: s.alarm ? '#ff1744' : s.warn ? '#ff9100' : s.learned ? '#00e676' : '#9575cd' }),
   aiht: (s) => ({ _text: s.health == null ? '' : s.learned ? `health ${s.health} %` : 'learning' }),
+  aimsg: (s) => ({ _text: s.health == null || !(s.warn || s.alarm) ? '' : s.msg || '', fill: s.alarm ? '#d50000' : '#e65100' }),
 };
 function fnum(v, dec) { const d = Math.max(0, Math.min(4, +dec || 0)); return (+v || 0).toFixed(d); }
 /* 0 = normal, 1 = below the low limit, 2 = above the high limit */
@@ -629,7 +630,8 @@ function ai(el, s) {
     `<text x="6" y="-7" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#fff">AI</text>` +
     `<rect class="aihb" x="-26" y="6" width="52" height="6" rx="3" ${at('aihb', s)}/>` +
     `<text class="aiht" x="0" y="19" text-anchor="middle" font-family="Arial, sans-serif" font-size="7" fill="#d1c4e9">${txt('aiht', s)}</text>` +
-    `<text x="0" y="34" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#37474f">${esc(el.label || '')}${el.target ? ' → ' + esc(el.target) : ''}</text>`;
+    `<text x="0" y="34" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700" fill="#37474f">${esc(el.label || '')}${el.target ? ' → ' + esc(el.target) : ''}</text>` +
+    `<text class="aimsg" x="0" y="45" text-anchor="middle" font-family="Arial, sans-serif" font-size="8" font-weight="700"${at('aimsg', s)}>${txt('aimsg', s)}</text>`;
 }
 /* servo axis: servo motor on the left, rail of the axis length, carriage at the actual position */
 function axis(el, s) {

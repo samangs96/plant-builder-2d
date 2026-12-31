@@ -1,7 +1,7 @@
 /* Machines from parts: the parts, the built-in cycle, and the PLC starter program run against the simulation. Run: node test/asm_check.js */
 global.window = undefined;
 const SRC = require('path').join(__dirname, '..', 'src');
-require(SRC + '/core.js');
+require(SRC + '/core.js'); require(SRC + '/ai.js');
 const stub = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : stub()), apply: () => stub(), set: () => true });
 globalThis.document = stub();
 require(SRC + '/art.js'); require(SRC + '/asm.js'); require(SRC + '/presets.js'); require(SRC + '/hmi.js');
@@ -175,5 +175,17 @@ function plcRun(sc, secs, each) {
     const { s } = plcRun(sc, 90);
     ok(s.stats.out >= 5, `PLC program, ${k}: out ${s.stats.out}, made ${s.stats.made}`);
   }
+}
+/* 10. the starter program and the AI agents: an agent's Alarm stops the line and lights the red tower lamp,
+   its Warn the yellow one; Maintenance done (Relearn) brings the device back */
+{
+  const sc = JSON.parse(JSON.stringify(PB_PRESETS.bottling));
+  sc.els.find((e) => e.id === 'FIL1').wear = 'stuck';
+  sc.els.push({ id: 'AI1', type: 'ai', x: 60, y: 60, target: 'FIL1', learn: 20 });
+  if (!sc.els.some((e) => e.type === 'light')) sc.els.push({ id: 'LT1', type: 'light', x: 120, y: 60 });
+  let stopAt = null, red = false;
+  const r = plcRun(sc, 200, (s, V) => { if (V.AiAlarm && stopAt == null) stopAt = s.t; if (V.AiAlarm && s.Q.LT1_R) red = true; });
+  ok(stopAt != null && !r.V.LineRun && red, `PLC program: AI1 alarm (stuck filler) at ${stopAt && stopAt.toFixed(1)} s stops the line and lights red`);
+  ok(/#AiAlarm := "PlantIO"\.AI1_Alarm;/.test(r.kit.fb) && !/AI1_Relearn :=/.test(r.kit.fb), 'PLC program reads the agent, the HMI button writes Relearn');
 }
 console.log(fail ? fail + ' FAILED' : 'all machine-from-parts checks passed');

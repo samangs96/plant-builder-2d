@@ -10,7 +10,7 @@ const run = (sim, s) => { for (let i = 0; i < s * 20; i++) sim.step(1 / 20); };
   const sc = clone(P.drives);
   sc.els.find((e) => e.id === 'AI1').learn = 30;
   const sim = new PB.Sim(sc, 5);
-  ok(PB.sigs(sc.els.find((e) => e.id === 'AI1')).map((s) => s.n).join(',') === 'Health,Warn,Alarm,RUL,Learned', 'AI agent signals');
+  ok(PB.sigs(sc.els.find((e) => e.id === 'AI1')).map((s) => s.n).join(',') === 'Health,Warn,Alarm,RUL,Learned,Msg,Relearn', 'AI agent signals');
   run(sim, 40);
   ok(sim.I.AI1_Learned === true, 'learned after 30 s of running');
   let warnAt = null, faultAt = null, rulSeen = null;
@@ -67,7 +67,7 @@ const run = (sim, s) => { for (let i = 0; i < s * 20; i++) sim.step(1 / 20); };
     const sc = clone(P[preset]); const t = sc.els.find((e) => e.id === tid); if (setup) setup(t, sc);
     sc.els.push({ id: 'AI9', type: 'ai', x: 50, y: 50, label: 'AI', target: tid, learn: 30 });
     const sim = new PB.Sim(sc, 5), ag = sc.els.find((e) => e.id === 'AI9'), seen = { warn: null, alarm: null };
-    for (let k = 0; k < secs * 20; k++) { if (each) each(sim, k / 20); sim.step(0.05); const M = PB.AI.modelOf(sim, ag); if (M && M.warn && seen.warn == null) seen.warn = k / 20; if (M && M.alarm && seen.alarm == null) seen.alarm = k / 20; }
+    for (let k = 0; k < secs * 20; k++) { if (each) each(sim, k / 20); sim.step(0.05); const M = PB.AI.modelOf(sim, ag); if (M && M.warn && seen.warn == null) seen.warn = k / 20; if (M && M.alarm && seen.alarm == null) { seen.alarm = k / 20; seen.msg = sim.I.AI9_Msg; } }
     return { sim, M: PB.AI.modelOf(sim, ag), seen };
   };
   ok(['filler', 'valve', 'pump', 'robot', 'axis', 'conv', 'tank', 'pe'].every((t) => PB.AI.canWatch({ type: t, id: 'X' })) && !PB.AI.canWatch({ type: 'text', id: 'X' }), 'an agent can watch stations, valves, pumps, robots, axes, conveyors, tanks and sensors');
@@ -92,8 +92,33 @@ const run = (sim, s) => { for (let i = 0; i < s * 20; i++) sim.step(1 / 20); };
   ok(!px.seen.warn, 'inductive sensor with non-metal products passing: no false alarm');
   const v0 = go('tanks', 'XV1', (t) => { t.wear = 'stuck'; t.wearAt0 = true; }, 60, (sim, t) => { sim.mode = 'manual'; sim.Q.XV1_Open = t > 2; if (t > 2.1) sim.es.XV1.wk = 1e6; });
   ok(v0.seen.alarm != null && v0.seen.alarm < 30, 'a valve stuck on its very first opening (nothing learned yet): alarm at ' + v0.seen.alarm + ' s');
-  ok(PB.sigs({ type: 'ai', id: 'AI9' }).map((x) => x.n).join(',') === 'Health,Warn,Alarm,RUL,Learned', 'the same five signals for every device');
+  ok(PB.sigs({ type: 'ai', id: 'AI9' }).map((x) => x.n).join(',') === 'Health,Warn,Alarm,RUL,Learned,Msg,Relearn', 'the same signals for every device');
   ok(st.sim.I.AI9_Alarm === true && st.sim.I.AI9_Health <= 15, 'the PLC gets Alarm and a low Health: ' + st.sim.I.AI9_Health);
+  /* what the agent says: Msg codes */
+  ok(st.sim.I.AI9_Msg === 3 && PB.AI.MSG[3] === 'Stuck: no feedback', 'stuck filler: Msg = 3 (' + PB.AI.MSG[st.sim.I.AI9_Msg] + ')');
+  ok(ok1.sim.I.AI9_Msg === 0, 'healthy filler: Msg = 0 OK');
+  ok(sl.sim.I.AI9_Msg === 2 || sl.sim.I.AI9_Msg === 3, 'robot that gets slower: Msg ' + sl.sim.I.AI9_Msg + ' (' + PB.AI.MSG[sl.sim.I.AI9_Msg] + ')');
+  ok(pe.sim.I.AI9_Msg === 12, 'photo-eye with a wire break: Msg 12 (' + PB.AI.MSG[pe.sim.I.AI9_Msg] + ')');
+  ok(ax.seen.msg === 3 || ax.seen.msg === 13, 'jammed axis: Msg ' + ax.seen.msg + ' (' + PB.AI.MSG[ax.seen.msg] + ')');
+  {
+    const s0 = new PB.Sim(clone(P.bottling), 5); s0.scene.els.push({ id: 'AI8', type: 'ai', x: 50, y: 50, target: 'FIL1', learn: 30 }); s0.build();
+    s0.step(0.05); ok(s0.I.AI8_Msg === 1, 'a new agent says 1 Learning');
+  }
+  /* maintenance done (Relearn rising edge from the PLC or the HMI): the stuck filler is repaired and learned again */
+  const fx = st.sim; fx.Q.AI9_Relearn = true; fx.step(0.05); fx.Q.AI9_Relearn = false;
+  const ag9 = fx.scene.els.find((e) => e.id === 'AI9');
+  { const M9 = PB.AI.modelOf(fx, ag9); ok((fx.es.FIL1.wk || 1) === 1 && (!M9 || (!M9.learned && M9.t < 0.2)), 'Relearn: wear repaired, the model starts again'); }
+  let alarm2 = false; for (let k = 0; k < 20 * 20; k++) { fx.step(0.05); if (fx.I.AI9_Alarm) alarm2 = true; }
+  ok(!alarm2 && fx.I.AI9_Msg <= 1, 'after maintenance: no alarm while it learns again, Msg ' + fx.I.AI9_Msg);
+  /* a motor with bearing wear says Vibration */
+  {
+    const sc = clone(P.drives); const m = sc.els.find((e) => e.id === 'MOT1'); m.wear = 'bearing';
+    const sim = new PB.Sim(sc, 5); let code = null;
+    for (let k = 0; k < 20 * 600 && code == null; k++) { sim.step(0.05); if (sim.I.AI1_Warn) code = sim.I.AI1_Msg; }
+    ok(code === 4 || code === 16 || code === 7, 'motor with bearing wear: first warning says ' + code + ' (' + PB.AI.MSG[code] + ')');
+    sim.Q.AI1_Relearn = true; sim.step(0.05);
+    ok(sim.es.MOT1.w < 0.001, 'maintenance done on the motor: new bearing (' + sim.es.MOT1.w + ')');
+  }
 }
 console.log(fail ? `${fail} AI check(s) FAILED` : 'all AI checks passed');
 process.exit(fail ? 1 : 0);

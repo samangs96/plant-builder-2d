@@ -717,12 +717,12 @@ function ioAddresses(scene) {
   for (const s of PB.allSignals(scene)) if (io[s.tag] && fitsType(io[s.tag], s.t)) out[s.tag] = io[s.tag];
   return out;
 }
-/* free addresses for the signals that have none; the given ones stay. Returns how many were added. */
-function assignFree(scene, b0) {
+/* free addresses for the signals that have none (only those of the elements in `only`, when given); the given ones stay. Returns how many were added. */
+function assignFree(scene, b0, only) {
   const sigs = PB.allSignals(scene), have = ioAddresses(scene), used = Object.values(have);
   scene.io = Object.assign({}, scene.io || {});
   let n = 0;
-  for (const s of sigs) if (!have[s.tag]) { const a = nextFree(s, used, b0); scene.io[s.tag] = a; used.push(a); n++; }
+  for (const s of sigs) if (!have[s.tag] && (!only || only.has(s.el.id))) { const a = nextFree(s, used, b0); scene.io[s.tag] = a; used.push(a); n++; }
   return n;
 }
 /* keep scene.io and scene.names in step with the plant: nothing for removed signals; no new addresses */
@@ -881,6 +881,15 @@ function plcKit(scene) {
     code.push('// no start button: the line runs while no stop or emergency stop is pressed');
     code.push(`#LineRun := NOT (${offCond.join(' OR ')});`, '');
   } else code.push('#LineRun := TRUE;   // no operator panel in the plant', '');
+  /* AI agents: what they report goes into the program like any sensor */
+  const ags = scene.els.filter((e) => e.type === 'ai' && e.target && all[e.id + '_Warn']);
+  if (ags.length) {
+    vars.push('      AiWarn : Bool;   // an AI agent warns: plan maintenance', '      AiAlarm : Bool;   // an AI agent alarms: the line stops');
+    code.push(`// AI agents (${ags.map((e) => e.id + ' watches ' + e.target).join(', ')}): Warn -> yellow tower lamp, Alarm -> red lamp and the line stops.`,
+      '// AIx_Msg tells why (0 OK, 1 learning, 2 slower than normal, 3 stuck, ...). The HMI button "Maintenance done" writes AIx_Relearn itself.',
+      `#AiWarn := ${ags.map((e) => io(e.id + '_Warn')).join(' OR ')};`, `#AiAlarm := ${ags.map((e) => io(e.id + '_Alarm')).join(' OR ')};`,
+      'IF #AiAlarm THEN', '    #LineRun := FALSE;', 'END_IF;', '');
+  }
   code.push('#Busy := FALSE;');
   const holdLanes = new Set();
   const onLane = (e) => PB.stDef(e) && A.att[e.id] && A.att[e.id].lane;
@@ -1014,7 +1023,7 @@ function plcKit(scene) {
         'END_CASE;', `#${id}_Dwell(IN := #${id}_Seq = 4 OR #${id}_Seq = 7, PT := T#500MS);`, '');
     }
     else if (el.type === 'fan') code.push(`${io(el.id + '_Run')} := #LineRun;`);
-    else if (el.type === 'light') code.push(`${io(el.id + '_G')} := #LineRun;`, `${io(el.id + '_Y')} := #Busy${esExpr ? ` OR (NOT #LineRun AND NOT ${esExpr})` : ''};`, `${io(el.id + '_R')} := ${esExpr || 'FALSE'};`);
+    else if (el.type === 'light') code.push(`${io(el.id + '_G')} := #LineRun${ags.length ? ' AND NOT #AiWarn' : ''};`, `${io(el.id + '_Y')} := #Busy${esExpr ? ` OR (NOT #LineRun AND NOT ${esExpr})` : ''}${ags.length ? ' OR #AiWarn' : ''};`, `${io(el.id + '_R')} := ${[esExpr, ags.length ? '#AiAlarm' : ''].filter(Boolean).join(' OR ') || 'FALSE'};`);
     else if ((el.type === 'valve' && el.ctl === 'analog') || (el.type === 'pump' && el.vfd)) {
       /* analog actuator: a simple P controller on the tank level; replace it with your PID (PID_Compact in TIA Portal) */
       const tk = el.auto === 'fill' ? el.to : el.auto === 'drain' ? el.from : '', tank = scene.els.find((e) => e.id === tk && e.type === 'tank');
@@ -1377,7 +1386,18 @@ $('xGo').onclick = async () => {
    a small indicator per signal (lamp for Bool, value field for Int) and real buttons for operator inputs.
    Nothing moves on the screen: the indicators show what the machine is doing. */
 function tiaSpec(scene, W, H) {
-  const P = plan(scene, { W, H, belt: true, labels: false, cyc: 250, tick: 200 });
+  /* AI agents get their faceplates in a column on the right (like an alarm bar); the plant fits into the rest */
+  const sigs0 = PB.allSignals(scene), FW = 180, FR = 14;
+  const agents = PB.AI ? scene.els.filter((el) => el.type === 'ai' && sigs0.some((q) => q.el === el)) : [];
+  const faceH = (el) => {
+    const has = (n) => sigs0.some((q) => q.el === el && q.n === n), kind = PB.AI.watchKind(scene.els.find((e) => e.id === el.target));
+    return 6 + 16 + FR * (2 + (has('RUL') ? 1 : 0) + (has('Msg') ? (PB.AI.MSGS[kind] || []).length : 0)) + (has('Relearn') ? 27 : 0);
+  };
+  const fcol = [];
+  for (const el of agents) { const fh = faceH(el); let c = fcol.find((q) => q.h + fh + 4 <= H - 4); if (!c) { c = { h: 4, list: [] }; fcol.push(c); } c.list.push({ el, y: c.h, fh }); c.h += fh + 4; }
+  const faceAt = {}; fcol.forEach((c, i) => { for (const f of c.list) faceAt[f.el.id] = { x: W - (fcol.length - i) * (FW + 4), y: f.y, w: FW, h: f.fh }; });
+  const PW = W - fcol.length * (FW + 4);
+  const P = plan(scene, { W: PW, H, belt: true, labels: false, cyc: 250, tick: 200 });
   const k = P.k, S = P.S, box = P.box, A = P.A, sigs = PB.allSignals(scene), adr = ioAddresses(scene);
   const plant = String(scene.name || 'Plant').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 30);
   const items = [], hmiTags = {}, plcTags = [], graphics = [], used = new Set();
@@ -1396,8 +1416,8 @@ function tiaSpec(scene, W, H) {
   /* every element's area on the screen, so indicator blocks do not land on other machines */
   const area = {};
   for (const el of scene.els) { const b = box[el.id]; if (!b) continue; const [x, y] = S(b.x, b.y); area[el.id] = { x, y, w: b.w * k, h: b.h * k }; }
-  const placed = [];
-  const hit = (r, own) => Object.keys(area).some((id) => id !== own && inter(r, area[id])) || placed.some((q) => inter(r, q));
+  const placed = Object.values(faceAt).map((r) => ({ x: r.x - 2, y: 0, w: r.w + 4, h: H }));
+  const hit = (r, own) => Object.keys(area).some((id) => (id !== own || r.self !== false) && inter(r, area[id])) || placed.some((q) => inter(r, q));
   const inter = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   /* how a numeric signal is shown: decimals and unit */
   const numFmt = (el, s) => {
@@ -1455,6 +1475,63 @@ function tiaSpec(scene, W, H) {
         value: tag, vt: 'Int', div: 276, keepUnit: true, tip: 'Level of ' + id + ' in %' });
     }
     if (es.length) text('PB_' + id + '_Name', x, Math.max(0, y - 13), Math.max(30, w), 13, id, '#546e7a', 10);
+    /* an AI agent gets a faceplate: health bar, its state, the time left, what it says (one line per reason, the
+       one that applies lights up) and a Maintenance done button that writes its Relearn signal */
+    if (el.type === 'ai' && PB.AI) {
+      const sg = (n) => es.find((q) => q.n === n), kind = PB.AI.watchKind(scene.els.find((e) => e.id === el.target));
+      const reasons = (PB.AI.MSGS[kind] || []).filter((c) => sg('Msg')), rl = sg('Relearn');
+      const fp = faceAt[id], fw = fp.w, fh = fp.h, rowH = FR;
+      items.push({ t: 'Rectangle', name: uniq('PB_' + id + '_Face'), p: { Left: R(fp.x), Top: R(fp.y), Width: fw, Height: fh, BackColor: '#ede7f6', BorderWidth: 0 } });
+      text('PB_' + id + '_Title', fp.x + 4, fp.y + 3, fw - 8, 15, `${id} watches ${el.target || '-'}${el.label && el.label !== 'AI agent' ? ' (' + el.label + ')' : ''}`, '#311b92', 10);
+      let ry = fp.y + 20;
+      const hs = sg('Health');
+      if (hs) {
+        const tag = hmiTag(hs), bx = fp.x + 46, sw = 8;
+        text('PB_' + id + '_HealthT', fp.x + 4, ry, 42, rowH, 'Health', '#37474f', 10);
+        for (let i = 0; i < 10; i++) {
+          const thr = i * 10 + 5;
+          items.push({ t: 'Rectangle', name: uniq('PB_' + id + '_Hb' + i), p: { Left: R(bx + i * (sw + 1)), Top: R(ry + 3), Width: sw, Height: 8, BackColor: '#cfd8dc', BorderWidth: 0 },
+            maps: [{ prop: 'BackColor', tag, entries: [{ from: -32768, to: thr - 1, v: '#cfd8dc' }, { from: thr, to: 32767, v: '#43a047' }] }],
+            fallback: [{ prop: 'BackColor', code: `return Tags(${JSON.stringify(tag)}).Read() >= ${thr} ? 0xFF43A047 : 0xFFCFD8DC;`, cycle: 'T250ms' }],
+            level: { tag, thr, on: '#43a047', off: '#cfd8dc' } });
+        }
+        items.push({ t: 'IOField', name: uniq('PB_' + id + '_Health_V'), p: { Left: R(bx + 92), Top: R(ry), Width: 36, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: '{I} %' }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: 'Int', tip: hs.desc });
+        ry += rowH;
+      }
+      [['Learned', 'Learned', '#7e57c2'], ['Warn', 'Warning', '#fb8c00'], ['Alarm', 'Alarm', '#e53935']].forEach(([n, lb, c], j) => {
+        const q = sg(n); if (!q) return;
+        const cx = fp.x + 4 + j * 58;
+        lampItem('PB_' + id + '_' + n + '_L', cx + 6, ry + 7, 5, hmiTag(q), c, '#90a4ae', q.desc);
+        text('PB_' + id + '_' + n + '_T', cx + 13, ry, 44, rowH, lb, '#37474f', 10);
+      });
+      ry += rowH;
+      const rs = sg('RUL');
+      if (rs) {
+        const tag = hmiTag(rs);
+        text('PB_' + id + '_RUL_T', fp.x + 4, ry, 104, rowH, 'Time left (min)', '#37474f', 10);
+        items.push({ t: 'IOField', name: uniq('PB_' + id + '_RUL_V'), p: { Left: R(fp.x + 108), Top: R(ry), Width: 52, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: '{I}' }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: 'Int', tip: rs.desc + ' (32767 = no trend)' });
+        ry += rowH;
+      }
+      const ms = sg('Msg');
+      if (ms) {
+        const tag = hmiTag(ms);
+        for (const c of reasons) {
+          const r = Math.max(3, 5);
+          items.push({ t: 'Circle', name: uniq('PB_' + id + '_Msg' + c + '_L'), p: { CenterX: R(fp.x + 10), CenterY: R(ry + 7), Radius: r, BackColor: '#90a4ae', BorderColor: '#263238', BorderWidth: 1 },
+            maps: [{ prop: 'BackColor', tag, entries: [{ from: -32768, to: c - 1, v: '#90a4ae' }, { from: c, to: c, v: '#fb8c00' }, { from: c + 1, to: 32767, v: '#90a4ae' }] }],
+            fallback: [{ prop: 'BackColor', code: `return Tags(${JSON.stringify(tag)}).Read() == ${c} ? 0xFFFB8C00 : 0xFF90A4AE;`, cycle: 'T250ms' }],
+            tip: `${ms.tag} = ${c}: ${PB.AI.MSG[c]}`, lamp: { tag, on: '#fb8c00', eq: c } });
+          text('PB_' + id + '_Msg' + c + '_T', fp.x + 19, ry, fw - 23, rowH, PB.AI.MSG[c], '#37474f', 10);
+          ry += rowH;
+        }
+      }
+      if (rl) {
+        const tag = hmiTag(rl);
+        items.push({ t: 'Button', name: uniq('PB_' + id + '_Relearn'), text: 'Maintenance done', tap: tag, p: { Left: R(fp.x + 4), Top: R(ry + 2), Width: fw - 8, Height: 22, BackColor: '#5e35b1', ForeColor: '#ffffff' },
+          events: [{ ev: 'Down', code: `Tags(${JSON.stringify(tag)}).Write(true);` }, { ev: 'Up', code: `Tags(${JSON.stringify(tag)}).Write(false);` }] });
+      }
+      continue;
+    }
     /* a pilot lamp lights in its own color */
     const lt = LAMP_TAG(el), ls = lt && sigs.find((s) => s.tag === lt);
     if (el.type === 'lamp' && ls && !el.rot) { const [cx, cy] = S(el.x, el.y); lampItem('PB_' + id + '_Lens', cx, cy, 9.5 * k, hmiTag(ls), PB.LAMPC[el.color] || '#00e676', '#cfd8dc', ls.desc); }
@@ -1500,14 +1577,28 @@ function tiaSpec(scene, W, H) {
     const above = el.type === 'pe' || el.type === 'prox';
     const cand = (c) => {
       const bw = c * colW, bh = Math.ceil(ind.length / c) * rowH, out = [];
-      const at = (bx, byy) => out.push({ x: Math.max(0, Math.min(W - bw, bx)), y: Math.max(0, Math.min(H - bh, byy)), w: bw, h: bh, c });
+      /* a block moved back onto the screen may cover its own machine: that counts as a hit too */
+      const at = (bx, byy) => { const r = { x: Math.max(0, Math.min(PW - bw, bx)), y: Math.max(0, Math.min(H - bh, byy)), w: bw, h: bh, c }; r.self = r.x !== bx || r.y !== byy; out.push(r); };
       if (above) at(x, y - 13 - bh);
       at(x, by); at(x, y - 13 - bh); at(x + w + 4, y); at(x - bw - 4, y); at(x + w + 4, y + h - bh); at(x - bw - 4, y + h - bh);
       return out;
     };
     let pos = null;
     for (let c = base; c <= Math.max(base, 3) && !pos; c++) pos = cand(c).find((r) => !hit(r, id)) || null;
-    if (!pos) pos = cand(base)[0];
+    /* no room right next to it: the nearest free place on the screen */
+    if (!pos) {
+      let best = null;
+      for (let c = base; c <= Math.max(base, 3); c++) {
+        const bw = c * colW, bh = Math.ceil(ind.length / c) * rowH;
+        for (let yy = 0; yy + bh <= H; yy += 10) for (let xx = 0; xx + bw <= PW; xx += 10) {
+          const r = { x: xx, y: yy, w: bw, h: bh, c, self: true };
+          const d = Math.hypot(xx + bw / 2 - (x + w / 2), yy + bh / 2 - (y + h / 2));
+          if (best && d >= best.d) continue;
+          if (!hit(r, id)) best = Object.assign(r, { d });
+        }
+      }
+      pos = best || cand(base)[0];
+    }
     const cols = pos.c;
     placed.push({ x: pos.x, y: pos.y, w: pos.w, h: pos.h });
     ind.forEach((s, j) => {

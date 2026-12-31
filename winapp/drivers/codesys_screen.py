@@ -253,7 +253,7 @@ def main():
             have = set(re.findall(r'^\s*(\w+)\s*:', decl, re.M))
             need = []
             for el in job['elements']:
-                for k in ('toggle', 'textVar'):
+                for k in ('toggle', 'textVar', 'tap'):
                     v = el.get(k) or ''
                     if v.startswith(job.get('io', 'PlantIO') + '.'):
                         n = re.match(r'\w*', v.split('.', 1)[1]).group(0)

@@ -17,6 +17,13 @@ const fx = (v, d) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toFixed
 /* ---------- maintenance agent ---------- */
 const LIM = { vib: 7.1, T: 130, warnVib: 4.5, warnT: 110 };   // ISO 10816 class II "unsatisfactory" and a winding limit for class F
 const BINS = 5;
+/* what an agent says: one reason code (signal Msg) with its text, the same for the PLC, the HMI and Plant Builder */
+const MSG = ['OK', 'Learning', 'Slower than normal', 'Stuck: no feedback', 'Vibration', 'Temperature', 'Current', 'Drive fault',
+  'No running feedback', 'Running dry', 'Nearly full', 'Nearly empty', 'Signal does not change', 'Axis fault', 'Conveyor blocked', 'Suction tank low', 'Unusual behaviour'];
+/* the reasons each kind of device can have (the HMI shows these lines on the agent's faceplate) */
+const MSGS = { motor: [4, 5, 6, 16, 7], cycle: [2, 3], axis: [2, 3, 13], pump: [8, 9, 15], lane: [14], tank: [10, 11], sensor: [12] };
+/* the code an agent reports: its first reason while it warns, else Learning or OK */
+const msgOf = (M) => (M.warn || M.alarm ? (M.codes && M.codes[0]) || 16 : M.learned ? 0 : 1);
 function newModel() {
   const b = () => ({ n: 0, m: 0, s: 0 });
   return { tLearn: 0, bins: Array.from({ length: BINS }, () => ({ vib: b(), T: b(), cur: b() })), hist: [], acc: 0, z: 0, health: 100, warn: false, alarm: false, rul: 32767, why: '', learned: false };
@@ -48,7 +55,7 @@ function observe(sim, dt) {
     /* learn while running and healthy; the first seconds after a start are skipped (motor still warming) */
     if (run && !e.code && M.tLearn < learnFor) { add(bin.vib, x.vib); add(bin.T, x.T); add(bin.cur, x.cur); M.tLearn += step; }
     M.learned = M.tLearn >= learnFor;
-    let z = 0, why = [];
+    let z = 0, why = [], codes = [];
     if (M.learned && run) {
       let b = bin;
       if (b.vib.n < 4) { let best = null, bd = 9; M.bins.forEach((c, i) => { if (c.vib.n >= 4 && Math.abs(i - Math.floor(s * BINS)) < bd) { bd = Math.abs(i - Math.floor(s * BINS)); best = c; } }); b = best || b; }
@@ -57,9 +64,9 @@ function observe(sim, dt) {
         /* the winding keeps warming up for minutes after a start, so temperature counts only when it is really hot */
         const zv = (x.vib - b.vib.m) / Math.max(sd(b.vib), 0.15), zt = x.T > 80 ? (x.T - b.T.m) / Math.max(sd(b.T), 8) : 0, zc = (x.cur - b.cur.m) / Math.max(sd(b.cur), 0.04);
         z = Math.max(zv, zt, zc);
-        if (zv > 4) why.push(`vibration ${fx(x.vib, 1)} mm/s, normal ${fx(b.vib.m, 1)}`);
-        if (zt > 4) why.push(`winding ${Math.round(x.T)} °C, normal ${Math.round(b.T.m)} °C`);
-        if (zc > 4) why.push(`current ${fx(x.cur * In, 1)} A, normal ${fx(b.cur.m * In, 1)} A`);
+        if (zv > 4) codes.push(4), why.push(`vibration ${fx(x.vib, 1)} mm/s, normal ${fx(b.vib.m, 1)}`);
+        if (zt > 4) codes.push(5), why.push(`winding ${Math.round(x.T)} °C, normal ${Math.round(b.T.m)} °C`);
+        if (zc > 4) codes.push(6), why.push(`current ${fx(x.cur * In, 1)} A, normal ${fx(b.cur.m * In, 1)} A`);
       }
     }
     const sv = slope(M.hist, 'vib') * 60, sT = slope(M.hist, 'T') * 60;   // per minute
@@ -67,8 +74,8 @@ function observe(sim, dt) {
     if (M.hist.length >= 30) {
       const rv = sv > 0.02 && x.vib < LIM.vib ? (LIM.vib - x.vib) / sv : Infinity, rt = sT > 0.3 && x.T > 80 && x.T < LIM.T ? (LIM.T - x.T) / sT : Infinity;
       const r = Math.min(rv, rt); if (isFinite(r)) rul = Math.round(clamp(r, 0, 32766));
-      if (rv < 60) why.push(`vibration rising ${fx(sv, 2)} mm/s per minute`);
-      if (rt < 60) why.push(`temperature rising ${fx(sT, 1)} °C per minute`);
+      if (rv < 60) codes.push(4), why.push(`vibration rising ${fx(sv, 2)} mm/s per minute`);
+      if (rt < 60) codes.push(5), why.push(`temperature rising ${fx(sT, 1)} °C per minute`);
     }
     /* health: 100 % in the normal range (vibration below 2.8 mm/s, ISO 10816 zone A/B; winding below 80 °C;
        current up to rated), falling towards the limits */
@@ -78,8 +85,19 @@ function observe(sim, dt) {
     if (e.code) M.health = Math.min(M.health, e.code === 3 || e.code === 4 ? 10 : 40);
     M.alarm = !!e.code || x.vib >= LIM.vib || x.T >= LIM.T;
     M.warn = M.alarm || (M.learned && z > 4) || rul < 30 || x.vib > LIM.warnVib || x.T > LIM.warnT;
-    if (e.code) why.unshift(faultText(d, e.code));
-    M.why = why.join('; ');
+    /* above the warning limits without a learned reason: say which value */
+    if (x.vib > LIM.warnVib && codes.indexOf(4) < 0) { codes.push(4); why.push(`vibration ${fx(x.vib, 1)} mm/s (limit ${LIM.vib})`); }
+    if (x.T > LIM.warnT && codes.indexOf(5) < 0) { codes.push(5); why.push(`winding ${Math.round(x.T)} °C (limit ${LIM.T} °C)`); }
+    if (e.code) { why.unshift(faultText(d, e.code)); codes.unshift(7); }
+    M.why = why.join('; '); M.codes = codes; M.msg = msgOf(M);
+  }
+  /* Relearn from the PLC or the HMI ("maintenance done"): the device is repaired (practice wear) and learned again */
+  A.rl = A.rl || {};
+  for (const ag of sim.scene.els) {
+    if (ag.type !== 'ai') continue;
+    const v = !!sim.Q[ag.id + '_Relearn'];
+    if (v && !A.rl[ag.id] && ag.target) maintain(sim, ag.target);
+    A.rl[ag.id] = v;
   }
   diagTimers(sim, A, dt);
   devObserve(sim, A, dt);
@@ -126,7 +144,7 @@ function actionsOf(el) {
 function newDev(kind) { return { kind, t: 0, acc: 0, health: 100, warn: false, alarm: false, rul: 32767, why: '', learned: false, act: {}, hist: [], tl: 0, blk: 0, run: 0, last: null }; }
 const st0 = () => ({ n: 0, m: 0, s: 0 });
 function devStep(sim, ag, tgt, M, dt) {
-  const Q = sim.Q, I = sim.I, learnFor = ag.learn || 60, why = [];
+  const Q = sim.Q, I = sim.I, learnFor = ag.learn || 60, why = [], codes = [], say = (c, t) => { codes.push(c); why.push(t); };
   M.t += dt;
   let risk = 0, alarm = false, hard = false, warn = false, rul = 32767, rulWarn = 30;
   if (M.kind === 'cycle') {
@@ -145,21 +163,21 @@ function devStep(sim, ag, tgt, M, dt) {
       }
       /* before anything is learned: an action that never gets its feedback within 20 s is an alarm too */
       if (S.on && (!M.learned || S.st.n < 2) && S.t > 20) S.stuck = true;
-      if (S.stuck && (!M.learned || S.st.n < 2)) { hard = true; why.push(`${a.n}: no feedback after ${fx(S.t, 1)} s`); risk = 1; }
+      if (S.stuck && (!M.learned || S.st.n < 2)) { hard = true; say(3, `${a.n}: no feedback after ${fx(S.t, 1)} s`); risk = 1; }
       if (!M.learned || S.st.n < 2) continue;
       const m = S.st.m, sdv = Math.max(sd(S.st), 0.03 * m, 0.02), lastR = S.r.length ? S.r[S.r.length - 1].r : 1;
       if (S.on && S.t / S.dist > 3 * m + 1) { S.stuck = true; S.st_t = S.t; }
       /* latched until the next good cycle: a stuck device stays an alarm even when the program stops commanding it */
-      if (S.stuck) { hard = true; why.push(`${a.n}: no feedback after ${fx(S.on ? S.t : S.st_t, 1)} s (normal ${fx(m * S.dist, 1)} s)`); risk = Math.max(risk, 1); }
+      if (S.stuck) { hard = true; say(3, `${a.n}: no feedback after ${fx(S.on ? S.t : S.st_t, 1)} s (normal ${fx(m * S.dist, 1)} s)`); risk = Math.max(risk, 1); }
       else if (S.on) risk = Math.max(risk, (S.t / S.dist / m - 1.5) / 1.5);   /* a running cycle counts only when clearly late */
       if (S.r.length) {
         risk = Math.max(risk, (lastR - 1) / 1);
-        if (lastR > 1.3 && S.last > m + 4 * sdv) { warn = true; why.push(`${a.n} ${fx(S.last, 2)} s, normal ${fx(m, 2)} s (${Math.round((lastR - 1) * 100)} % slower)`); }
+        if (lastR > 1.3 && S.last > m + 4 * sdv) { warn = true; say(2, `${a.n} ${fx(S.last, 2)} s, normal ${fx(m, 2)} s (${Math.round((lastR - 1) * 100)} % slower)`); }
         if (lastR >= 2) rul = 0;
         /* a trend needs at least 8 cycles over half a minute */
         else if (S.r.length >= 8 && S.r[S.r.length - 1].t - S.r[0].t >= 30) {
           const sl = slope(S.r.map((x) => ({ t: x.t, v: x.r })), 'v') * 60;   /* ratio per minute */
-          if (sl > 0.002) { const left = Math.round((2 - lastR) / sl); rul = Math.min(rul, left); if (left < 30) why.push(`${a.n} gets slower: twice the normal time ${left < 1 ? 'within a minute' : `in about ${left} min`}`); }
+          if (sl > 0.002) { const left = Math.round((2 - lastR) / sl); rul = Math.min(rul, left); if (left < 30) say(2, `${a.n} gets slower: twice the normal time ${left < 1 ? 'within a minute' : `in about ${left} min`}`); }
         }
       }
     }
@@ -171,17 +189,17 @@ function devStep(sim, ag, tgt, M, dt) {
       const vs = Math.min(+Q[tgt.id + '_VelSet'] || tgt.vmax || 250, tgt.vmax || 250), acc = tgt.acc || 1000, dist = Math.abs(((+Q[tgt.id + '_PosSet'] || 0) / 100) - (e.ap || 0));
       S.ideal = dist > vs * vs / acc ? dist / vs + vs / acc : 2 * Math.sqrt(dist / acc); S.on = e.mode === 'move' && dist > 0.5; S.t = 0;
     } else if (S.on) { S.t += dt; if (!busy) { S.on = false; if (I[tgt.id + '_InPos']) { const r = S.t / Math.max(0.05, S.ideal); S.last = r; if (!M.learned) add(S.st, r); else { S.r.push({ t: M.t, r: r / Math.max(1e-3, S.st.m) }); if (S.r.length > 20) S.r.shift(); } } } }
-    if (e.code) { hard = true; why.push(`axis fault ${e.code}`); risk = 1; }
-    if (M.learned && S.r.length) { const lr = S.r[S.r.length - 1].r; risk = Math.max(risk, lr - 1); if (lr > 1.25) { warn = true; why.push(`moves take ${Math.round((lr - 1) * 100)} % longer than normal`); } }
-    if (S.on && S.t > 3 * S.ideal * Math.max(1, S.st.m || 1) + 1) { hard = true; why.push('a move does not reach its position'); risk = 1; }
+    if (e.code) { hard = true; say(13, `axis fault ${e.code}`); risk = 1; }
+    if (M.learned && S.r.length) { const lr = S.r[S.r.length - 1].r; risk = Math.max(risk, lr - 1); if (lr > 1.25) { warn = true; say(2, `moves take ${Math.round((lr - 1) * 100)} % longer than normal`); } }
+    if (S.on && S.t > 3 * S.ideal * Math.max(1, S.st.m || 1) + 1) { hard = true; say(3, 'a move does not reach its position'); risk = 1; }
     M.learned = M.learned || (M.t >= learnFor && S.st.n >= 2);
   } else if (M.kind === 'pump') {
     const fb = !!I[tgt.id + '_FB'], run = !!Q[tgt.id + '_Run'], fr = tgt.from ? sim.tankFrac(tgt.from) : null;
     M.nofb = run && !fb ? (M.nofb || 0) + dt : 0;
     rulWarn = 5;
-    if (M.nofb > 2) { hard = true; why.push(`Run is on for ${Math.round(M.nofb)} s, no running feedback`); risk = 1; }
-    if (fb && fr != null && fr < 0.02) { hard = true; rul = 0; why.push(`runs dry: suction tank ${tgt.from} is empty`); risk = 1; }
-    if (fr != null) { M.hist.push({ t: M.t, v: fr }); while (M.hist.length && M.hist[0].t < M.t - 20) M.hist.shift(); const sl = slope(M.hist, 'v') * 60; if (fb && sl < -1e-4 && fr > 0.02) { rul = Math.round((fr - 0.02) / -sl); if (rul < 5) { warn = true; why.push(`suction tank ${tgt.from} empty ${rul < 1 ? 'within a minute' : `in about ${rul} min`}`); } risk = Math.max(risk, clamp(1 - rul / 30, 0, 1) * 0.6); } }
+    if (M.nofb > 2) { hard = true; say(8, `Run is on for ${Math.round(M.nofb)} s, no running feedback`); risk = 1; }
+    if (fb && fr != null && fr < 0.02) { hard = true; rul = 0; say(9, `runs dry: suction tank ${tgt.from} is empty`); risk = 1; }
+    if (fr != null) { M.hist.push({ t: M.t, v: fr }); while (M.hist.length && M.hist[0].t < M.t - 20) M.hist.shift(); const sl = slope(M.hist, 'v') * 60; if (fb && sl < -1e-4 && fr > 0.02) { rul = Math.round((fr - 0.02) / -sl); if (rul < 5) { warn = true; say(15, `suction tank ${tgt.from} empty ${rul < 1 ? 'within a minute' : `in about ${rul} min`}`); } risk = Math.max(risk, clamp(1 - rul / 30, 0, 1) * 0.6); } }
     M.learned = M.t >= Math.min(learnFor, 10);
   } else if (M.kind === 'lane') {
     const L = (sim.lanes || []).find((x) => x.id === tgt.id), D = sim.ai.diag[tgt.id];
@@ -189,9 +207,9 @@ function devStep(sim, ag, tgt, M, dt) {
     M.hist.push({ t: M.t, dt, run, blk: run && !!(D && D.still > 2) }); while (M.hist.length && M.hist[0].t < M.t - 120) M.hist.shift();
     let rn = 0, bk = 0; for (const h of M.hist) { if (h.run) rn += h.dt; if (h.blk) bk += h.dt; }
     const frac = rn > 5 ? bk / rn : 0;
-    risk = frac; if (run && D && D.still > 10) { warn = true; why.push(`runs, but the products have not moved for ${Math.round(D.still)} s`); }
+    risk = frac; if (run && D && D.still > 10) { warn = true; say(14, `runs, but the products have not moved for ${Math.round(D.still)} s`); }
     if (run && D && D.still > 30) { hard = true; risk = 1; }
-    if (frac > 0.3) { warn = true; why.push(`blocked ${Math.round(frac * 100)} % of the running time in the last 2 min`); }
+    if (frac > 0.3) { warn = true; say(14, `blocked ${Math.round(frac * 100)} % of the running time in the last 2 min`); }
     if (!L) why.push('not a conveyor of this plant');
     M.learned = M.t >= Math.min(learnFor, 10);
   } else if (M.kind === 'tank') {
@@ -199,9 +217,9 @@ function devStep(sim, ag, tgt, M, dt) {
     M.hist.push({ t: M.t, v: fr }); while (M.hist.length && M.hist[0].t < M.t - 20) M.hist.shift();
     const sl = slope(M.hist, 'v') * 60;
     if (sl > 1e-3 && fr < 0.99) rul = Math.round((0.99 - fr) / sl); else if (sl < -1e-3 && fr > 0.01) rul = Math.round((fr - 0.01) / -sl);
-    if (fr >= 0.99 || fr <= 0.01) { hard = true; rul = 0; why.push(fr >= 0.99 ? 'full: it can overflow' : 'empty'); }
-    else if (fr > 0.97 || fr < 0.03) { warn = true; why.push(`level ${Math.round(fr * 100)} %`); }
-    if (rul < 5) { warn = true; why.push(`${sl > 0 ? 'full' : 'empty'} ${rul < 1 ? 'within a minute' : `in about ${rul} min`}`); }
+    if (fr >= 0.99 || fr <= 0.01) { hard = true; rul = 0; say(fr >= 0.99 ? 10 : 11, fr >= 0.99 ? 'full: it can overflow' : 'empty'); }
+    else if (fr > 0.97 || fr < 0.03) { warn = true; say(fr > 0.5 ? 10 : 11, `level ${Math.round(fr * 100)} %`); }
+    if (rul < 5) { warn = true; say(sl > 0 ? 10 : 11, `${sl > 0 ? 'full' : 'empty'} ${rul < 1 ? 'within a minute' : `in about ${rul} min`}`); }
     /* a full or empty tank is a process state, not wear: Health stays 100 %, Warn, Alarm and RUL tell the state */
     M.learned = M.t >= Math.min(learnFor, 20);
   } else if (M.kind === 'sensor') {
@@ -218,8 +236,8 @@ function devStep(sim, ag, tgt, M, dt) {
       if (M.pos) for (const pr of L.prods) { const o = M.pos[pr.id]; if (o != null && ((o < a.s && pr.s >= a.s) || (o > a.s && pr.s <= a.s)) && expect(pr)) M.pass = (M.pass || 0) + 1; }
       M.pos = pos;
     }
-    if ((M.pass || 0) >= 3) { hard = true; risk = 1; why.push(`${M.pass} products passed, but ${sig ? sig.tag : 'its signal'} did not change (stuck sensor or wire break)`); }
-    else if ((M.pass || 0) >= 2) { warn = true; risk = 0.6; why.push(`2 products passed without a change of ${sig ? sig.tag : 'its signal'}`); }
+    if ((M.pass || 0) >= 3) { hard = true; risk = 1; say(12, `${M.pass} products passed, but ${sig ? sig.tag : 'its signal'} did not change (stuck sensor or wire break)`); }
+    else if ((M.pass || 0) >= 2) { warn = true; risk = 0.6; say(12, `2 products passed without a change of ${sig ? sig.tag : 'its signal'}`); }
     M.learned = M.t >= Math.min(learnFor, 5);
   }
   /* while learning only hard findings count (faults, missing feedback); slower-than-normal needs the learned normal */
@@ -227,7 +245,7 @@ function devStep(sim, ag, tgt, M, dt) {
   alarm = alarm || hard;
   M.alarm = alarm; M.warn = warn || alarm || rul < rulWarn; M.rul = rul;
   M.health = Math.round(100 * (1 - clamp(risk, 0, 1))); if (alarm) M.health = Math.min(M.health, 15);
-  M.why = why.join('; ');
+  M.why = why.join('; '); M.codes = codes; M.msg = msgOf(M);
 }
 function devObserve(sim, A, dt) {
   for (const ag of sim.scene.els) {
@@ -249,10 +267,13 @@ function modelOf(sim, ag) {
 function aiLearn(sim, id) { for (const el of sim.scene.els) if (el.type === 'ai' && el.target === id) return el.learn || 60; return 60; }
 function readSig(sim, el, n) {
   const M = modelOf(sim, el);
-  if (!M) return n === 'Health' ? 100 : n === 'RUL' ? 32767 : false;
-  switch (n) { case 'Health': return M.health; case 'Warn': return M.warn; case 'Alarm': return M.alarm; case 'RUL': return M.rul; case 'Learned': return M.learned; }
+  if (!M) return n === 'Health' ? 100 : n === 'RUL' ? 32767 : n === 'Msg' ? 1 : false;
+  switch (n) { case 'Health': return M.health; case 'Warn': return M.warn; case 'Alarm': return M.alarm; case 'RUL': return M.rul; case 'Learned': return M.learned; case 'Msg': return M.msg == null ? msgOf(M) : M.msg; }
   return false;
 }
+/* maintenance done: repair the practice wear of the device and learn it again */
+function maintain(sim, id) { if (sim.repair) sim.repair(id); relearn(sim, id); }
+const msgText = (c) => MSG[c] || '';
 function relearn(sim, id) { if (!sim.ai) return; for (const k of Object.keys(sim.ai.mon)) if (!id || k === id) sim.ai.mon[k] = newModel(); for (const k of Object.keys(sim.ai.dev || {})) if (!id || k === id || sim.ai.dev[k].tid === id) delete sim.ai.dev[k]; }
 
 /* ---------- troubleshooting agent ---------- */
@@ -498,5 +519,5 @@ const TOOLS = [
   { name: 'electrical', description: 'Motor protection, fuse and cable estimates and I/O module count for the plant.', input_schema: { type: 'object', properties: {} } },
 ];
 
-PB.AI = { observe, readSig, relearn, watchKind, canWatch, modelOf, diagnose, tune, analogSignals, electrical, runTests, report, snapshot, TOOLS, LIM };
+PB.AI = { observe, readSig, relearn, maintain, MSG, MSGS, msgText, watchKind, canWatch, modelOf, diagnose, tune, analogSignals, electrical, runTests, report, snapshot, TOOLS, LIM };
 })(typeof window !== 'undefined' ? window : globalThis);

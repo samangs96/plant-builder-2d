@@ -1,732 +1,361 @@
 {
  "results": [
   {
-   "scene": "variants",
+   "scene": "bottling",
    "el": "-",
    "what": "connected, Logic = PLC",
    "ok": true,
    "detail": "Modbus server ready: waiting for the PLC (Modbus client) to connect to this PC, port 1502. / mode plc"
   },
   {
-   "scene": "variants",
+   "scene": "bottling",
    "el": "-",
-   "what": "all 78 signals have their own Modbus number",
+   "what": "all 39 signals have their own Modbus number",
    "ok": true,
    "detail": "0 clashes"
   },
   {
-   "scene": "variants",
+   "scene": "bottling",
    "el": "-",
    "what": "test PLC polls Plant Builder",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "variants",
+   "scene": "bottling",
    "el": "-",
    "what": "Plant Builder sees the PLC polling",
    "ok": true,
-   "detail": "Connected. PLC polling (127.0.0.1:46910)."
+   "detail": "Connected. PLC polling (127.0.0.1:41332)."
   },
   {
-   "scene": "variants",
+   "scene": "bottling",
    "el": "-",
-   "what": "A: all 51 inputs (sensor -> PLC), 3 patterns",
+   "what": "A: all 21 inputs (sensor -> PLC), 3 patterns",
    "ok": true,
    "detail": "0 wrong"
   },
   {
-   "scene": "variants",
+   "scene": "bottling",
    "el": "-",
-   "what": "A: all 27 outputs (PLC -> actuator), 3 patterns",
+   "what": "A: all 18 outputs (PLC -> actuator), 3 patterns",
    "ok": true,
    "detail": "0 wrong"
   },
   {
-   "scene": "variants",
-   "el": "SRCV",
-   "what": "Feed = 0: no products",
-   "ok": true,
-   "detail": "4->4"
-  },
-  {
-   "scene": "variants",
-   "el": "SRCV",
-   "what": "Feed = 1: products come",
-   "ok": true,
-   "detail": "4->9"
-  },
-  {
-   "scene": "variants",
-   "el": "CVV1",
+   "scene": "bottling",
+   "el": "CV1",
    "what": "Run = 1: belt and product move",
    "ok": true,
-   "detail": "off 2000->2620, s 5->625 on CVV1"
+   "detail": "off 105->431, s 5->330 on CV1"
   },
   {
-   "scene": "variants",
-   "el": "CVV1",
+   "scene": "bottling",
+   "el": "CV1",
    "what": "Run = 0: product stands still",
    "ok": true,
-   "detail": "665.0 665.0"
+   "detail": "357.0 357.0"
   },
   {
-   "scene": "variants",
-   "el": "PXI",
-   "what": "Out with a can in front = true (PLC reads it)",
-   "ok": true,
-   "detail": "PLC true"
-  },
-  {
-   "scene": "variants",
-   "el": "PXI",
-   "what": "Out = true when a product is there",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "PXI",
-   "what": "Out = false when it is gone",
-   "ok": true,
-   "detail": "false"
-  },
-  {
-   "scene": "variants",
-   "el": "PXI",
-   "what": "inductive: an open bottle (no metal) is not seen",
-   "ok": true,
-   "detail": "false"
-  },
-  {
-   "scene": "variants",
-   "el": "PXC",
-   "what": "Out with a can in front = false (PLC reads it)",
-   "ok": true,
-   "detail": "PLC false"
-  },
-  {
-   "scene": "variants",
-   "el": "PXC",
-   "what": "Out = false when a product is there",
-   "ok": true,
-   "detail": "false"
-  },
-  {
-   "scene": "variants",
-   "el": "PXC",
-   "what": "Out = true when it is gone",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "DSA",
-   "what": "Val with a can in front = 14854 (PLC reads it)",
-   "ok": true,
-   "detail": "PLC 14854"
-  },
-  {
-   "scene": "variants",
-   "el": "DSA",
-   "what": "Val smaller when a product is under it",
-   "ok": true,
-   "detail": "21845 -> 14854"
-  },
-  {
-   "scene": "variants",
-   "el": "DSD",
-   "what": "Out with a can in front = false (PLC reads it)",
-   "ok": true,
-   "detail": "PLC false"
-  },
-  {
-   "scene": "variants",
-   "el": "DSD",
-   "what": "Out = false when a product is there",
-   "ok": true,
-   "detail": "false"
-  },
-  {
-   "scene": "variants",
-   "el": "DSD",
-   "what": "Out = true when it is gone",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "CAMX",
-   "what": "Trig 0->1: inspects, Code = 23",
-   "ok": true,
-   "detail": "23"
-  },
-  {
-   "scene": "variants",
-   "el": "CAMX",
-   "what": "OK / NOK / Ready after the inspection",
-   "ok": true,
-   "detail": "OK true NOK false Ready true"
-  },
-  {
-   "scene": "variants",
-   "el": "WSN",
-   "what": "Out with a can in front = true (PLC reads it)",
-   "ok": true,
-   "detail": "PLC true"
-  },
-  {
-   "scene": "variants",
-   "el": "WSN",
-   "what": "W with a can in front = 246 (PLC reads it)",
-   "ok": true,
-   "detail": "PLC 246"
-  },
-  {
-   "scene": "variants",
-   "el": "WSN",
-   "what": "Out = true when a product is there",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "WSN",
-   "what": "Out = false when it is gone",
-   "ok": true,
-   "detail": "false"
-  },
-  {
-   "scene": "variants",
-   "el": "WSN",
-   "what": "W = 0 empty, > 0 with a full product",
-   "ok": true,
-   "detail": "0 -> 5652"
-  },
-  {
-   "scene": "variants",
-   "el": "MD2",
-   "what": "Present = 1 with a product",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "MD2",
-   "what": "Ext = 1: extends (IsExt = 1, IsRet = 0)",
-   "ok": true,
-   "detail": "IsExt true IsRet false"
-  },
-  {
-   "scene": "variants",
-   "el": "MD2",
-   "what": "Pos = 27648 extended",
-   "ok": true,
-   "detail": "27648"
-  },
-  {
-   "scene": "variants",
-   "el": "MD2",
-   "what": "fills the product: Done = 1, stage 3",
-   "ok": true,
-   "detail": "Done true stage 3"
-  },
-  {
-   "scene": "variants",
-   "el": "MD2",
-   "what": "double acting: Ext = 0 and Ret = 0 holds the position",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "MD2",
-   "what": "Ret = 1: retracts (IsRet = 1)",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "MD2",
-   "what": "Pos = 0 retracted",
-   "ok": true,
-   "detail": "0"
-  },
-  {
-   "scene": "variants",
-   "el": "MD2",
-   "what": "Stop = 1 closes the stopper",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "scene": "variants",
-   "el": "MT",
-   "what": "Present = 1 with a product",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "MT",
-   "what": "Run = 1: the head turns / works",
-   "ok": true,
-   "detail": "432 -> 2520"
-  },
-  {
-   "scene": "variants",
-   "el": "MT",
-   "what": "Done = 1 after the work time, product label",
-   "ok": true,
-   "detail": "Done true stage 5"
-  },
-  {
-   "scene": "variants",
-   "el": "MT",
-   "what": "Stop = 1 closes the stopper",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "scene": "variants",
-   "el": "EXV",
-   "what": "takes products off the last belt",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "scene": "variants",
-   "el": "SRCW",
+   "scene": "bottling",
+   "el": "SRC1",
    "what": "feeds products (no PLC signal)",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "variants",
-   "el": "CVV2",
+   "scene": "bottling",
+   "el": "PE1",
+   "what": "Out with a bottle in front = true (PLC reads it)",
+   "ok": true,
+   "detail": "PLC true"
+  },
+  {
+   "scene": "bottling",
+   "el": "PE1",
+   "what": "Out = true when a product is there",
+   "ok": true,
+   "detail": "true"
+  },
+  {
+   "scene": "bottling",
+   "el": "PE1",
+   "what": "Out = false when it is gone",
+   "ok": true,
+   "detail": "false"
+  },
+  {
+   "scene": "bottling",
+   "el": "FIL1",
+   "what": "Stop = 1: the product stops at the station, Present = 1",
+   "ok": true,
+   "detail": "s 210.0 station 210.0 Present true"
+  },
+  {
+   "scene": "bottling",
+   "el": "FIL1",
+   "what": "Fill = 1: works the product, Full = 1, stage 3",
+   "ok": true,
+   "detail": "Full true stage 3"
+  },
+  {
+   "scene": "bottling",
+   "el": "CV2",
    "what": "Run = 1: belt and product move",
    "ok": true,
-   "detail": "off 1264->1728, s 5->461 on CVV2"
+   "detail": "off 73->377, s 5->1 on CU1"
   },
   {
-   "scene": "variants",
-   "el": "CVV2",
+   "scene": "bottling",
+   "el": "CV2",
    "what": "Run = 0: product stands still",
    "ok": true,
-   "detail": "533.0 533.0"
+   "detail": "1.0 1.0"
   },
   {
-   "scene": "variants",
-   "el": "MRJ",
-   "what": "Present = 1 with a product",
+   "scene": "bottling",
+   "el": "CAP1",
+   "what": "Stop = 1: the product stops at the station, Present = 1",
+   "ok": true,
+   "detail": "s 140.0 station 140.0 Present true"
+  },
+  {
+   "scene": "bottling",
+   "el": "CAP1",
+   "what": "Down = 1: ram down (Dn = 1, Up = 0), product closed",
+   "ok": true,
+   "detail": "Dn true Up false stage 4"
+  },
+  {
+   "scene": "bottling",
+   "el": "CAP1",
+   "what": "Down = 0: ram up (Up = 1)",
    "ok": true,
    "detail": "true"
   },
   {
-   "scene": "variants",
-   "el": "MRJ",
-   "what": "Bad = 1 for a bad product",
+   "scene": "bottling",
+   "el": "CU1",
+   "what": "Run = 1: belt and product move",
+   "ok": true,
+   "detail": "off 105->441, s 5->0 on CV3"
+  },
+  {
+   "scene": "bottling",
+   "el": "CU1",
+   "what": "Run = 0: product stands still",
+   "ok": true,
+   "detail": "0.1 0.1"
+  },
+  {
+   "scene": "bottling",
+   "el": "CV3",
+   "what": "Run = 1: belt and product move",
+   "ok": true,
+   "detail": "off 41->367, s 5->1 on CU2"
+  },
+  {
+   "scene": "bottling",
+   "el": "CV3",
+   "what": "Run = 0: product stands still",
+   "ok": true,
+   "detail": "1.0 1.0"
+  },
+  {
+   "scene": "bottling",
+   "el": "LAB1",
+   "what": "Stop = 1: the product stops at the station, Present = 1",
+   "ok": true,
+   "detail": "s 110.0 station 110.0 Present true"
+  },
+  {
+   "scene": "bottling",
+   "el": "LAB1",
+   "what": "Lab = 1: works the product, Done = 1, stage 5",
+   "ok": true,
+   "detail": "Done true stage 5"
+  },
+  {
+   "scene": "bottling",
+   "el": "CU2",
+   "what": "Run = 1: belt and product move",
+   "ok": true,
+   "detail": "off 73->388, s 5->0 on CV4"
+  },
+  {
+   "scene": "bottling",
+   "el": "CU2",
+   "what": "Run = 0: product stands still",
+   "ok": true,
+   "detail": "0.1 0.1"
+  },
+  {
+   "scene": "bottling",
+   "el": "CV4",
+   "what": "Run = 1: belt and product move",
+   "ok": true,
+   "detail": "off 41->345, s 5->309 on CV4"
+  },
+  {
+   "scene": "bottling",
+   "el": "CV4",
+   "what": "Run = 0: product stands still",
+   "ok": true,
+   "detail": "325.0 325.0"
+  },
+  {
+   "scene": "bottling",
+   "el": "PE2",
+   "what": "Out with a bottle in front = true (PLC reads it)",
+   "ok": true,
+   "detail": "PLC true"
+  },
+  {
+   "scene": "bottling",
+   "el": "PE2",
+   "what": "Out = true when a product is there",
    "ok": true,
    "detail": "true"
   },
   {
-   "scene": "variants",
-   "el": "MRJ",
-   "what": "Ext = 1: extends (IsExt = 1, IsRet = 0)",
+   "scene": "bottling",
+   "el": "PE2",
+   "what": "Out = false when it is gone",
    "ok": true,
-   "detail": "IsExt true IsRet false"
+   "detail": "false"
   },
   {
-   "scene": "variants",
-   "el": "MRJ",
-   "what": "pushes the bad product off",
+   "scene": "bottling",
+   "el": "PSH1",
+   "what": "Present = 1 and Bad = 1 for a bad product",
    "ok": true,
-   "detail": "null"
+   "detail": "true true"
   },
   {
-   "scene": "variants",
-   "el": "MRJ",
-   "what": "Ext = 0 (spring): retracts (IsRet = 1)",
+   "scene": "bottling",
+   "el": "PSH1",
+   "what": "Push = 1: extends (Ext = 1) and pushes the product off",
+   "ok": true,
+   "detail": "Ext true, product null, rej 0->1"
+  },
+  {
+   "scene": "bottling",
+   "el": "PSH1",
+   "what": "Push = 0: back (Ret = 1)",
    "ok": true,
    "detail": "true"
   },
   {
-   "scene": "variants",
-   "el": "MW",
-   "what": "Present = 1 with a product",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "MW",
-   "what": "Run = 1: the head turns / works",
-   "ok": true,
-   "detail": "72 -> 768"
-  },
-  {
-   "scene": "variants",
-   "el": "MW",
-   "what": "Done = 1 after the work time, product close",
-   "ok": true,
-   "detail": "Done true stage 4"
-  },
-  {
-   "scene": "variants",
-   "el": "EXW",
+   "scene": "bottling",
+   "el": "EX1",
    "what": "takes products off the last belt",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "variants",
-   "el": "SL",
-   "what": "latching: click toggles In",
-   "ok": true,
-   "detail": "true -> false"
-  },
-  {
-   "scene": "variants",
-   "el": "SL",
-   "what": "click again: back",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "SL",
-   "what": "Lamp = 1 lights the button",
-   "ok": true,
-   "detail": ""
-  },
-  {
-   "scene": "variants",
-   "el": "SA3",
-   "what": "3 positions, exactly one P on, in turn",
-   "ok": true,
-   "detail": "100 010 001"
-  },
-  {
-   "scene": "variants",
-   "el": "ES2",
-   "what": "OK = 1, pressed (latched) 0, released 1",
-   "ok": true,
-   "detail": "true false true"
-  },
-  {
-   "scene": "variants",
-   "el": "RT",
-   "what": "Val at start 20 % = 6553 (tc)",
-   "ok": true,
-   "detail": "6553"
-  },
-  {
-   "scene": "variants",
-   "el": "RT",
-   "what": "turning up raises Val",
-   "ok": true,
-   "detail": "6553 -> 8736"
-  },
-  {
-   "scene": "variants",
-   "el": "HB",
-   "what": "On from the PLC shows on the element",
-   "ok": true,
-   "detail": "blinking lamp lights"
-  },
-  {
-   "scene": "variants",
-   "el": "HB",
-   "what": "blinks",
-   "ok": true,
-   "detail": "2 looks"
-  },
-  {
-   "scene": "variants",
-   "el": "DV",
-   "what": "Val from the PLC shows on the element",
-   "ok": true,
-   "detail": "shows 1234"
-  },
-  {
-   "scene": "variants",
-   "el": "ALQ",
-   "what": "On from the PLC shows on the element",
-   "ok": true,
-   "detail": "act true unack true"
-  },
-  {
-   "scene": "variants",
-   "el": "ALQ",
-   "what": "ACK button: Ack = 1 while pressed, alarm acknowledged",
-   "ok": true,
-   "detail": "Ack true/false unack false"
-  },
-  {
-   "scene": "variants",
-   "el": "TDV",
-   "what": "Msg from the PLC shows on the element",
-   "ok": true,
-   "detail": "Msg 3 shows \"Fault\""
-  },
-  {
-   "scene": "variants",
-   "el": "TKV",
+   "scene": "bottling",
+   "el": "TK1",
    "what": "95 %: Lvl ~ 26266, LSH 1, LSL 0",
    "ok": true,
    "detail": "Lvl 26266 LSH true LSL false"
   },
   {
-   "scene": "variants",
-   "el": "TKV",
+   "scene": "bottling",
+   "el": "TK1",
    "what": "50 %: Lvl ~ 13824, LSH 0, LSL 0",
    "ok": true,
    "detail": "Lvl 13824 LSH false LSL false"
   },
   {
-   "scene": "variants",
-   "el": "TKV",
+   "scene": "bottling",
+   "el": "TK1",
    "what": "5 %: Lvl ~ 1382, LSH 0, LSL 1",
    "ok": true,
    "detail": "Lvl 1382 LSH false LSL true"
   },
   {
-   "scene": "variants",
-   "el": "TKV",
-   "what": "Heat = 1: the liquid warms up",
+   "scene": "bottling",
+   "el": "PI1",
+   "what": "flows when XV1 is active",
    "ok": true,
-   "detail": "20.0 -> 62.3 °C"
+   "detail": ""
   },
   {
-   "scene": "variants",
-   "el": "XVV",
+   "scene": "bottling",
+   "el": "XV1",
    "what": "Open = 1: opens (ZSO = 1, ZSC = 0)",
    "ok": true,
    "detail": "ZSC true ZSO true ZSC false"
   },
   {
-   "scene": "variants",
-   "el": "XVV",
+   "scene": "bottling",
+   "el": "XV1",
    "what": "liquid flows through the open valve",
    "ok": true,
-   "detail": "q 20"
+   "detail": "q 10"
   },
   {
-   "scene": "variants",
-   "el": "XVV",
+   "scene": "bottling",
+   "el": "XV1",
    "what": "Open = 0: closes (ZSC = 1)",
    "ok": true,
    "detail": "true"
   },
   {
-   "scene": "variants",
-   "el": "PMV",
-   "what": "Run = 1: runs, FB = 1, pumps",
-   "ok": true,
-   "detail": "FB true q 15"
-  },
-  {
-   "scene": "variants",
-   "el": "PMV",
-   "what": "Run = 0: FB = 0",
-   "ok": true,
-   "detail": "false"
-  },
-  {
-   "scene": "variants",
-   "el": "TTV",
-   "what": "Val = plant value (temp, tc)",
-   "ok": true,
-   "detail": "PLC 9993 plant 9938"
-  },
-  {
-   "scene": "variants",
-   "el": "TTV",
-   "what": "Val follows the plant: 9938 -> 11300",
-   "ok": true,
-   "detail": "PLC 11270"
-  },
-  {
-   "scene": "variants",
-   "el": "LTV",
-   "what": "Val = plant value (level, eng)",
-   "ok": true,
-   "detail": "PLC 55 plant 55"
-  },
-  {
-   "scene": "variants",
-   "el": "LTV",
-   "what": "Val follows the plant: 55 -> 80",
-   "ok": true,
-   "detail": "PLC 80"
-  },
-  {
-   "scene": "variants",
-   "el": "PTV",
-   "what": "Val = plant value (press, s7)",
-   "ok": true,
-   "detail": "PLC 0 plant 0"
-  },
-  {
-   "scene": "variants",
-   "el": "PTV",
-   "what": "Val follows the plant: 0 -> 9677",
-   "ok": true,
-   "detail": "PLC 9677"
-  },
-  {
-   "scene": "variants",
-   "el": "FTV",
-   "what": "Val = plant value (flow, s7)",
-   "ok": true,
-   "detail": "PLC 0 plant 0"
-  },
-  {
-   "scene": "variants",
-   "el": "FTV",
-   "what": "Val follows the plant: 0 -> 12442",
-   "ok": true,
-   "detail": "PLC 12442"
-  },
-  {
-   "scene": "variants",
-   "el": "FTX",
-   "what": "Val = plant value (flow, s7)",
-   "ok": true,
-   "detail": "PLC 0 plant 0"
-  },
-  {
-   "scene": "variants",
-   "el": "FTX",
-   "what": "Val follows the plant: 0 -> 16589",
-   "ok": true,
-   "detail": "PLC 16589"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "X_Plus: travels to + end (AtMax = 1, AtMin = 0)",
-   "ok": true,
-   "detail": "AtMax true AtMin false"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "X_Pos = 32767 at the + end (tc)",
-   "ok": true,
-   "detail": "32767"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "X: Plus and Minus together: stays",
+   "scene": "bottling",
+   "el": "PI2",
+   "what": "flows when XV1 is active",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "X_Minus: back to - end (AtMin = 1)",
+   "scene": "bottling",
+   "el": "FAN1",
+   "what": "Run from the PLC shows on the element",
    "ok": true,
-   "detail": "true"
+   "detail": "ang 660->3348"
   },
   {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "X_Pos = 0 at the - end",
-   "ok": true,
-   "detail": "0"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Y_Plus: travels to + end (AtMax = 1, AtMin = 0)",
-   "ok": true,
-   "detail": "AtMax true AtMin false"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Y_Pos = 32767 at the + end (tc)",
-   "ok": true,
-   "detail": "32767"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Y: Plus and Minus together: stays",
+   "scene": "bottling",
+   "el": "LT1",
+   "what": "R from the PLC shows on the element",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Y_Minus: back to - end (AtMin = 1)",
-   "ok": true,
-   "detail": "true"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Y_Pos = 0 at the - end",
-   "ok": true,
-   "detail": "7"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Z_Plus: travels to + end (AtMax = 1, AtMin = 0)",
-   "ok": true,
-   "detail": "AtMax true AtMin false"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Z_Pos = 32767 at the + end (tc)",
-   "ok": true,
-   "detail": "32767"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Z: Plus and Minus together: stays",
+   "scene": "bottling",
+   "el": "LT1",
+   "what": "Y from the PLC shows on the element",
    "ok": true,
    "detail": ""
   },
   {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Z_Minus: back to - end (AtMin = 1)",
+   "scene": "bottling",
+   "el": "LT1",
+   "what": "G from the PLC shows on the element",
    "ok": true,
-   "detail": "true"
+   "detail": ""
   },
   {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "Z_Pos = 0 at the - end",
+   "scene": "bottling",
+   "el": "OP1",
+   "what": "START: Start = 1 while pressed (NO)",
    "ok": true,
-   "detail": "0"
+   "detail": "true false"
   },
   {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "M_Run = 1: motor turns, M_FB = 1",
+   "scene": "bottling",
+   "el": "OP1",
+   "what": "STOP: Stop = 0 while pressed (NC)",
    "ok": true,
-   "detail": "FB true"
+   "detail": "false true"
   },
   {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "M_Rev = 1: turns the other way",
+   "scene": "bottling",
+   "el": "OP1",
+   "what": "E-STOP: EStop = 0 latched, 1 released (NC)",
    "ok": true,
-   "detail": "forward 576°, reverse -576° over 12 frames"
-  },
-  {
-   "scene": "variants",
-   "el": "MKV",
-   "what": "M_Run = 0: M_FB = 0",
-   "ok": true,
-   "detail": "false"
+   "detail": "false true"
   }
  ],
  "perr": []

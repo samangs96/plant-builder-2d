@@ -50,6 +50,9 @@ main { display: grid; grid-template-columns: 172px 1fr 320px; height: calc(100% 
 .mut { color: var(--mut); } .small { font-size: 12.5px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 0; }
 .row > span { color: var(--mut); font-size: 13px; }
+.aibox { margin: 8px 0; padding: 6px 8px; border: 1px solid #b39ddb; border-left: 4px solid #7e57c2; border-radius: 6px; background: #f3e5f5; font-size: 12px; }
+.aibox.warn { border-left-color: #fb8c00; background: #fff3e0; } .aibox.alarm { border-left-color: #e53935; background: #ffebee; }
+.aibox .btns { margin-top: 6px; }
 .row > select { min-width: 0; max-width: 62%; text-overflow: ellipsis; }
 .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
 .btns button { padding: 4px 9px; }
