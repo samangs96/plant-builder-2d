@@ -1387,7 +1387,7 @@ $('xGo').onclick = async () => {
    Nothing moves on the screen: the indicators show what the machine is doing. */
 function tiaSpec(scene, W, H) {
   /* AI agents get their faceplates in a column on the right (like an alarm bar); the plant fits into the rest */
-  const sigs0 = PB.allSignals(scene), FW = 180, FR = 14;
+  const sigs0 = PB.allSignals(scene), FW = 200, FR = 14;
   const agents = PB.AI ? scene.els.filter((el) => el.type === 'ai' && sigs0.some((q) => q.el === el)) : [];
   const faceH = (el) => {
     const has = (n) => sigs0.some((q) => q.el === el && q.n === n), kind = PB.AI.watchKind(scene.els.find((e) => e.id === el.target));
@@ -1495,21 +1495,22 @@ function tiaSpec(scene, W, H) {
             fallback: [{ prop: 'BackColor', code: `return Tags(${JSON.stringify(tag)}).Read() >= ${thr} ? 0xFF43A047 : 0xFFCFD8DC;`, cycle: 'T250ms' }],
             level: { tag, thr, on: '#43a047', off: '#cfd8dc' } });
         }
-        items.push({ t: 'IOField', name: uniq('PB_' + id + '_Health_V'), p: { Left: R(bx + 92), Top: R(ry), Width: 36, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: '{I} %' }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: 'Int', tip: hs.desc });
+        items.push({ t: 'IOField', name: uniq('PB_' + id + '_Health_V'), p: { Left: R(bx + 96), Top: R(ry), Width: 44, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: '{I} %' }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: 'Int', tip: hs.desc });
         ry += rowH;
       }
       [['Learned', 'Learned', '#7e57c2'], ['Warn', 'Warning', '#fb8c00'], ['Alarm', 'Alarm', '#e53935']].forEach(([n, lb, c], j) => {
         const q = sg(n); if (!q) return;
-        const cx = fp.x + 4 + j * 58;
+        /* room for the wider text of TwinCAT and CODESYS */
+        const cx = fp.x + 4 + j * 64;
         lampItem('PB_' + id + '_' + n + '_L', cx + 6, ry + 7, 5, hmiTag(q), c, '#90a4ae', q.desc);
-        text('PB_' + id + '_' + n + '_T', cx + 13, ry, 44, rowH, lb, '#37474f', 10);
+        text('PB_' + id + '_' + n + '_T', cx + 13, ry, 50, rowH, lb, '#37474f', 10);
       });
       ry += rowH;
       const rs = sg('RUL');
       if (rs) {
         const tag = hmiTag(rs);
-        text('PB_' + id + '_RUL_T', fp.x + 4, ry, 104, rowH, 'Time left (min)', '#37474f', 10);
-        items.push({ t: 'IOField', name: uniq('PB_' + id + '_RUL_V'), p: { Left: R(fp.x + 108), Top: R(ry), Width: 52, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: '{I}' }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: 'Int', tip: rs.desc + ' (32767 = no trend)' });
+        text('PB_' + id + '_RUL_T', fp.x + 4, ry, 110, rowH, 'Time left (min)', '#37474f', 10);
+        items.push({ t: 'IOField', name: uniq('PB_' + id + '_RUL_V'), p: { Left: R(fp.x + 120), Top: R(ry), Width: 52, Height: rowH, IOFieldType: 'Output', 'Font.Size': 10, OutputFormat: '{I}' }, tags: [{ prop: 'ProcessValue', tag }], value: tag, vt: 'Int', tip: rs.desc + ' (32767 = no trend)' });
         ry += rowH;
       }
       const ms = sg('Msg');

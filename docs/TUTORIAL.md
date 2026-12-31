@@ -210,6 +210,16 @@ a sensor. It learns the normal behaviour (for example how long the filler needs 
 practice* on the station: *Wears* (slower each cycle) or *Sticks after 8 cycles*. Your PLC can then plan
 maintenance on Warn and stop the line on Alarm.
 
+The quick way: select the device and press **+ AI agent** in Properties. Plant Builder puts the agent next to
+it, sets *Watches*, and gives its signals free addresses if your plant uses addresses. The device's
+Properties then show what the agent says, for example `Slower than normal, health 62 %, 14 min left`.
+`Msg` tells your PLC the same as a number (0 OK, 1 learning, 2 slower than normal, 3 stuck, ...).
+
+On the HMI (TIA Portal, TwinCAT, CODESYS screen) each agent gets a faceplate in a bar on the right: health,
+Learned / Warning / Alarm, time left, the reason that applies, and **Maintenance done**. The operator presses
+it after the service: it writes `Relearn`, the device is like new and the agent learns it again. The
+starter program lights the yellow tower lamp on Warn and the red one on Alarm, and stops the line on Alarm.
+
 **AI tab** (offline): troubleshooting, maintenance warnings with the minutes left, PID tuning by a step
 test on a copy of the plant, a PLC test with a report, and electrical estimates. The *AI maintenance agent*
 element sends Health, Warn, Alarm and RUL to your PLC. A cloud assistant is optional, with your own key.

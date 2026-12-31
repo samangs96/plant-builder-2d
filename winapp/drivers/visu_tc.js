@@ -45,6 +45,12 @@ function valueAt(xml, id) {
   }
   return null;
 }
+/* a style colour member (NamedStyleColor list) set to a fixed colour */
+function styleCol(xml, id, c) {
+  const r = valueAt(xml, id); if (!r) return xml;
+  const cur = xml.slice(r[0], r[1]), v0 = argb(c) | 0, v = v0 === -1 ? -65794 : v0;   /* -1 would read as "the style colour": white as #FEFEFE */
+  return xml.slice(0, r[0]) + cur.replace(/<v n="Color">-?\d+<\/v>/, `<v n="Color">${v}</v>`).replace(/<v n="CanonicalName">"[^"]*"<\/v>/, '<v n="CanonicalName">""</v>') + xml.slice(r[1]);
+}
 /* set member <id> to a scalar; keeps the type attribute of an existing scalar (e.g. t="Int16") */
 function set(xml, id, raw) {
   const r = valueAt(xml, id);
@@ -80,9 +86,12 @@ class Builder {
     s = set(s, 2340015797, str(o.align || 'HCENTER'));
     this.els.push(s);
   }
-  button(x, y, w, h, text, tap) {
+  button(x, y, w, h, text, tap, o) {
     let s = this.base('VisuFbElemButton', x, y, w, h).replace('"@@TAP@@"', str(tap));
     s = set(s, 390574330, str(text)); s = set(s, 823443203, this.tid(text)); s = set(s, 4253639993, 12);
+    /* the button's colours are style colours (fill "Darkblue", font from the style): give them fixed values */
+    if (o && o.fill) s = styleCol(s, 2341735680, o.fill);
+    if (o && o.color) s = styleCol(s, 663104332, o.color);
     this.els.push(s);
   }
   image(x, y, w, h, ref) {
@@ -103,7 +112,7 @@ function build(spec, opt) {
     else if (it.t === 'Rectangle') b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#eef1f4', frame: p.BackColor || '#eef1f4' });
     else if (it.t === 'Text') b.rect(p.Left, p.Top, p.Width, p.Height, { fill: '#eef1f4', frame: '#eef1f4', text: it.text, color: p.ForeColor, size: p['Font.Size'], align: 'LEFT' });
     else if (it.t === 'GraphicView') { const img = (spec.graphics || []).find((g) => g.name === p.Graphic); if (img) { if (images.indexOf(img.name) < 0) images.push(img.name); b.image(p.Left, p.Top, p.Width, p.Height, opt.pool + '.' + img.name); } }
-    else if (it.t === 'Button' && it.tap) { b.button(p.Left, p.Top, p.Width, p.Height, it.text, v(it.tap)); if (/^HMI_/.test(it.tap) && hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
+    else if (it.t === 'Button' && it.tap) { b.button(p.Left, p.Top, p.Width, p.Height, it.text, v(it.tap), { fill: p.BackColor, color: p.ForeColor }); if (/^HMI_/.test(it.tap) && hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
     else if (it.t === 'Circle' && it.lamp) b.rect(p.CenterX - p.Radius, p.CenterY - p.Radius, 2 * p.Radius, 2 * p.Radius, { shape: 'VISU_ST_CIRCLE', fill: p.BackColor || '#90a4ae', onFill: it.lamp.on, frame: '#263238', toggle: v(it.lamp.tag) + (it.lamp.eq != null ? ' = ' + it.lamp.eq : '') });
     else if (it.t === 'IOField' && it.value) b.rect(p.Left, p.Top, p.Width, p.Height, { fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value) + (it.div ? ' / ' + it.div : ''), size: p['Font.Size'] || 10 });
   }
@@ -122,7 +131,7 @@ function plain(spec, opt) {
     else if (it.t === 'Rectangle') out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#eef1f4' }, box));
     else if (it.t === 'Text') out.push(Object.assign({ kind: 'rect', transparent: true, fill: '#eef1f4', text: it.text, color: p.ForeColor || '#37474f', size: p['Font.Size'], align: 'LEFT' }, box));
     else if (it.t === 'GraphicView') { const g = (spec.graphics || []).find((x) => x.name === p.Graphic); if (g) { if (images.indexOf(g.name) < 0) images.push(g.name); out.push(Object.assign({ kind: 'image', image: g.name }, box)); } }
-    else if (it.t === 'Button' && it.tap) { out.push(Object.assign({ kind: 'button', text: it.text, tap: v(it.tap) }, box)); if (/^HMI_/.test(it.tap) && hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
+    else if (it.t === 'Button' && it.tap) { out.push(Object.assign({ kind: 'button', text: it.text, tap: v(it.tap), fill: p.BackColor, color: p.ForeColor }, box)); if (/^HMI_/.test(it.tap) && hmiVars.indexOf(it.tap) < 0) hmiVars.push(it.tap); }
     else if (it.t === 'Circle' && it.lamp) out.push({ kind: 'circle', x: R(p.CenterX - p.Radius), y: R(p.CenterY - p.Radius), w: 2 * p.Radius, h: 2 * p.Radius, fill: p.BackColor || '#90a4ae', frame: '#263238', onFill: it.lamp.on, toggle: v(it.lamp.tag) + (it.lamp.eq != null ? ' = ' + it.lamp.eq : '') });
     else if (it.t === 'IOField' && it.value) out.push(Object.assign({ kind: 'rect', fill: p.BackColor || '#ffffff', frame: p.BackColor || '#90a4ae', color: p.ForeColor, text: itemFmt(it), textVar: v(it.value) + (it.div ? ' / ' + it.div : ''), size: p['Font.Size'] || 10 }, box));
   }

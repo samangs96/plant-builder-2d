@@ -48,7 +48,7 @@ with sync_playwright() as p:
     # HMI faceplate
     spec = pg.evaluate("""() => { const sp = window.PBHMI.tiaSpec(window.PBAPP.scene(), 1280, 800); const it = sp.items.filter(i => /^PB_AI1_/.test(i.name) && i.name !== 'PB_AI1_Name');
       return { n: it.length, btn: it.filter(i => i.t === 'Button').map(i => i.tap), msg: it.filter(i => i.lamp && i.lamp.eq != null).map(i => i.lamp.eq), bar: it.filter(i => i.level).length,
-        inside: it.every(i => { const p = i.p; const x = p.Left != null ? p.Left : p.CenterX; return x >= 1280 - 190 && x < 1280; }) } }""")
+        inside: it.every(i => { const p = i.p; const x = p.Left != null ? p.Left : p.CenterX; return x >= 1280 - 210 && x < 1280; }) } }""")
     check(spec['btn'] == ['AI1_Relearn'] and spec['msg'] == [2, 3] and spec['bar'] == 10 and spec['inside'], 'HMI faceplate in the agent bar: %s' % spec)
     tc = pg.evaluate("() => window.PBHMI.tiaSpec(window.PBAPP.scene(), 1280, 800).items.filter(i => i.lamp && i.lamp.eq === 3).length")
     check(tc == 1, 'reason lamp for Msg = 3')

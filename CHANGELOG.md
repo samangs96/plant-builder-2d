@@ -27,8 +27,26 @@
   takes twice as long, alarms when the feedback does not come), pumps (no feedback, dry running, suction tank
   empty soon), servo axes (move time, faults), conveyors (blocked time), tanks (minutes until full or empty)
   and sensors (products pass but the signal does not change). The same five signals to the PLC: Health,
-  Warn, Alarm, RUL, Learned. New "Fault to practice" for stations, machines, valves and robots: slower each
+  Warn, Alarm, RUL, Learned (and Msg, Relearn, see below). New "Fault to practice" for stations, machines, valves and robots: slower each
   cycle, or stuck after 8 cycles. Reviewed by Codex (Roundtable).
+- AI agent in one click: select a device and press **+ AI agent** in Properties. The agent stands next to
+  it, watches it, and its signals get free addresses when the plant uses addresses. Properties of the device
+  show what the agent says now (for example "Slower than normal, health 62 %, 14 min left") and a
+  **Maintenance done** button.
+- What the agent says goes to the PLC as `Msg` (0 OK, 1 learning, 2 slower than normal, 3 stuck, 4 vibration,
+  5 temperature, 6 current, 7 drive fault, 8 no running feedback, 9 running dry, 10 nearly full, 11 nearly
+  empty, 12 signal does not change, 13 axis fault, 14 conveyor blocked, 15 suction tank low, 16 unusual
+  behaviour). `Relearn` from the PLC or the HMI (rising edge) means maintenance done: the device is repaired
+  (practice wear starts from new) and the agent learns it again.
+- HMI: every AI agent gets a faceplate in an agent bar on the right of the screen (TIA Portal, TwinCAT,
+  CODESYS): health bar, Learned / Warning / Alarm lamps, time left, one line per reason that lights up, and
+  a Maintenance done button that writes the agent's Relearn. Tested live on TwinCAT (button too), CODESYS
+  (simulation) and TIA Portal V21.
+- Starter program: agents' Warn lights the yellow tower lamp, Alarm the red one and stops the line.
+- The plant keeps running at full speed when its window is covered or minimized (TIA Portal or TwinCAT in
+  front); before, the simulation slowed down and the agents could not learn.
+- HMI: value blocks no longer cover their own machine when there is little room; they go to the nearest free
+  place.
 - Motor health is 100 % in the normal range (it showed about 65 % for a healthy motor).
 - Example SCL: axis sequence that holds commands until the axis answers, maintenance warning, VFD speeds.
 - HMI: product cells fit the picture (carton flaps were cut off).
