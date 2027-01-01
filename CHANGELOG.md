@@ -46,15 +46,18 @@
   for a WinCC Comfort/Advanced panel (for example TP1200 Comfort), made through TIA Portal Openness: a tag
   table "PlantBuilder" with the absolute addresses on the panel's PLC connection, the machine pictures as
   project graphics, lamps and level bars as range animations, buttons with SetBit/ResetBit (stop buttons
-  the other way round). The panel needs a connection in its own Connections editor. Tested on TP1200
-  Comfort V17 in TIA Portal V21: 263 objects, 85 tags, compiles with 0 errors. These panels show no decimal
-  point for an integer tag, so a scaled value shows the raw number with its factor (for example x0.1 mm/s).
-  Tested in the runtime simulation with PLCSIM Advanced: values, lamps and Maintenance done work. Fields and
-  labels are sized for the panel's style (Arial, value fields tall enough, the unit shortened to its factor
-  when the field is small), and every object stays inside the screen (0 warnings). The panel uses the PLC
-  connection that its own HMI tags already use (the one TIA Portal makes when you drag a PLC tag onto a
-  screen); a local connection is only the fallback.
-- Tidier windows app and page: the menu HMI holds Siemens TIA Portal, Beckhoff TwinCAT and CODESYS, each with
+  the other way round). Texts, value fields and buttons keep their own colors and sizes, whatever style the
+  project uses. Factors 0.1, 0.01 and 0.001 move the decimal point of the field; any other scale uses a second HMI
+  tag with linear scaling (<name>_Scaled), so a level shows in % and a scale with an offset is right.
+  Your project is safe: with more than one panel or PLC connection it asks which one; before it replaces a screen it
+  asks, and keeps the old screen and tags as XML files in Documents\Plant Builder\TIA backup; several plants can
+  share one panel; your own HMI tags are never changed (a name you already use gets _PB); screens and tag tables in
+  folders, the project language and the TIA Portal version are respected. Tested live on TP1200 Comfort V17 in
+  TIA Portal V21 with PLCSIM Advanced: two plants on one panel (263 and 101 objects, 0 errors, 0 warnings),
+  numbers, negative values, scales, lamps and Maintenance done in the runtime simulation. Reviewed by Codex and
+  Antigravity (Roundtable).
+- The message after a screen build no longer stops the running plant.
+- Tidier Windows app and page: the menu HMI holds Siemens TIA Portal, Beckhoff TwinCAT and CODESYS, each with
   its own Build screen and connection check; Tools is gone. The I/O tab has one Export menu, a shorter table
   (the meaning under the signal name) and "free addresses from byte" moved into the address map. When the PLC
   is connected the connection panel folds into one line with PLC Run / Stop, Test all signals and

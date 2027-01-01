@@ -291,6 +291,26 @@ function askText(title, v) {
     d.showModal(); inp.focus(); inp.select();
   });
 }
+/* a question with one list per choice: rows {key, label, options}; gives {key: value} or null */
+function askPick(title, text, rows, ok) {
+  return new Promise((res) => {
+    const d = $('dlgPick'); let out = null;
+    $('pickT').textContent = title; $('pickOk').textContent = ok || 'OK';
+    $('pickB').innerHTML = (rows || []).map((r) => `<div class="row"><span>${esc(r.label)}</span><select data-pick="${esc(r.key)}">${r.options.map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select></div>`).join('') + (text ? `<p>${esc(text)}</p>` : '');
+    $('pickOk').onclick = () => { out = {}; for (const s of $('pickB').querySelectorAll('[data-pick]')) out[s.dataset.pick] = s.value; d.close(); };
+    $('pickNo').onclick = () => d.close();
+    d.onclose = () => res(out);
+    d.showModal();
+  });
+}
+/* a message that does not stop the plant (window.alert freezes the simulation until it is closed) */
+function tell(text) {
+  const t = String(text), d = $('dlgTell'), i = t.indexOf(': '), head = i > 0 && i < 20;
+  $('tellT').textContent = head ? t.slice(0, i) : 'Plant Builder 2D';
+  $('tellB').innerHTML = `<p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">${esc(head ? t.slice(i + 2) : t)}</p>`;
+  $('tellOk').onclick = () => d.close();
+  if (!d.open) d.showModal();
+}
 /* a small drop-down menu under a button: items {label, title, fn} or {head} (a grey heading) */
 function popMenu(anchor, items) {
   let box = $('popMenu');
@@ -301,10 +321,10 @@ function popMenu(anchor, items) {
   const r = anchor.getBoundingClientRect();
   box.hidden = false;
   box.style.left = Math.max(4, Math.min(r.left, window.innerWidth - box.offsetWidth - 8)) + 'px';
-  box.style.top = Math.min(r.bottom + 2, window.innerHeight - box.offsetHeight - 8) + 'px';
-  const close = () => { box.hidden = true; document.removeEventListener('pointerdown', away, true); };
-  const away = (e) => { if (!box.contains(e.target) && e.target !== anchor) close(); };
-  setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+  box.style.top = Math.max(4, Math.min(r.bottom + 2, window.innerHeight - box.offsetHeight - 8)) + 'px';
+  const close = () => { box.hidden = true; };
+  /* one listener for the life of the page: a click anywhere else closes the menu */
+  if (!popMenu.on) { popMenu.on = true; document.addEventListener('pointerdown', (e) => { const b = $('popMenu'); if (!b.hidden && !b.contains(e.target) && !(b.dataset.for && e.target.id === b.dataset.for)) b.hidden = true; }, true); }
   box.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; close(); const it = items[+b.dataset.k]; if (it && it.fn) it.fn(); };
 }
 function myMenu(i, ev) {
@@ -824,7 +844,7 @@ function renderIO() {
     const tag = inp.dataset.tag, v = inp.value.trim();
     if (v && !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(v)) { alertNote('PLC name: letters, digits and _, starting with a letter or _'); inp.value = (scene.names && scene.names[tag]) || tag; return; }
     if (v && /^(HmiTick|HmiInit|HmiLast|LineRun|Busy|TickTmr|PlantIO|PlantHMI)$/i.test(v)) { alertNote(v + ' is used by the exported PLC and HMI files; pick another name'); inp.value = (scene.names && scene.names[tag]) || tag; return; }
-    if (v && v !== tag && sim.sig.some((s) => s.tag !== tag && (s.plc === v || s.tag === v))) { alertNote(v + ' is already used by another signal'); inp.value = (scene.names && scene.names[tag]) || tag; return; }
+    if (v && v !== tag && sim.sig.some((s) => s.tag !== tag && (s.plc.toLowerCase() === v.toLowerCase() || s.tag.toLowerCase() === v.toLowerCase()))) { alertNote(v + ' is already used by another signal'); inp.value = (scene.names && scene.names[tag]) || tag; return; }
     pushUndo(); scene.names = scene.names || {}; if (v && v !== tag) scene.names[tag] = v; else delete scene.names[tag]; rebuild(); changed();
   };
   for (const inp of P.querySelectorAll('input.adr')) inp.onchange = () => {
@@ -1400,8 +1420,8 @@ if (window.pbNative && window.pbNative.onMenu) {
       try {
         const spec = window.PBHMI.tiaSpec(scene, 1024, 768), png = await window.PBHMI.specPngs(spec);
         const b = await window.pbNative.codesys({ spec, png, io: 'PlantIO' });
-        if (b && b.msg && /starting/.test(b.msg)) alertNote(b.msg); else if (b && !b.ok) window.alert('CODESYS: ' + (b.error || b.msg));
-      } catch (e) { window.alert('CODESYS: ' + e.message); } finally { tiaRun = false; }
+        if (b && b.msg && /starting/.test(b.msg)) alertNote(b.msg); else if (b && !b.ok) tell('CODESYS: ' + (b.error || b.msg));
+      } catch (e) { tell('CODESYS: ' + e.message); } finally { tiaRun = false; }
       return;
     }
     if (what === 'tc-build' && !tiaRun) {
@@ -1410,22 +1430,36 @@ if (window.pbNative && window.pbNative.onMenu) {
         alertNote('TwinCAT: building the screen…');
         const spec = window.PBHMI.tiaSpec(scene, 1024, 768), png = await window.PBHMI.specPngs(spec);
         const b = await window.pbNative.twincat({ cmd: 'build', spec, png, io: (ncfg.adsPrefix || 'PlantIO.').replace(/\.$/, '') || 'PlantIO' });
-        window.alert('TwinCAT: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
-      } catch (e) { window.alert('TwinCAT: ' + e.message); } finally { tiaRun = false; }
+        tell('TwinCAT: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
+      } catch (e) { tell('TwinCAT: ' + e.message); } finally { tiaRun = false; }
       return;
     }
     if (what === 'tia-build-classic' && !tiaRun) {
       tiaRun = true;
       try {
         alertNote('TIA Portal: looking for the Comfort/Advanced panel…');
-        const a = await window.pbNative.tia({ cmd: 'size_classic' });
-        if (!a.ok) { window.alert('TIA Portal: ' + (a.error || a.msg)); return; }
-        const m = /(\d+)x(\d+)/.exec(a.msg || ''), W = m ? +m[1] : 800, H = m ? +m[2] : 480;
+        const plant = clone(scene), name = window.PBHMI.tiaSpec(plant, 1024, 768).screen.name; /* the plant of this moment, whatever is opened meanwhile */
+        const a = await window.pbNative.tia({ cmd: 'size_classic', name });
+        if (!a.ok) { tell('TIA Portal: ' + (a.error || a.msg)); return; }
+        const list = (a.data && a.data.panels) || [], pn = (p) => p.name + (p.w ? ` (${p.w} x ${p.h})` : '');
+        let t = list[0], conn = '';
+        if (!t) { tell('TIA Portal: no panel found.'); return; }
+        if (list.length > 1) {
+          const c = await askPick('Which panel?', 'Project ' + a.data.project, [{ key: 'p', label: 'Panel', options: list.map(pn) }], 'Next');
+          if (!c) return; t = list.find((p) => pn(p) === c.p) || t;
+        }
+        if (!t.w) { tell(`TIA Portal: the screen size of ${t.name} is not known. Add one empty screen to this panel in TIA Portal, then try again.`); return; }
+        if (t.conns.length > 1 || t.exists) {
+          const c = await askPick(`Build ${name} on ${t.name}?`, t.exists ? `The panel already has this screen. It is replaced, with any change you made to it in TIA Portal; the old one is kept as a file in Documents\\Plant Builder\\TIA backup.` : 'The HMI tags of this screen use this connection.',
+            t.conns.length > 1 ? [{ key: 'c', label: 'PLC connection', options: t.conns }] : [], 'Build');
+          if (!c) return; conn = c.c || '';
+        }
+        const W = t.w, H = t.h;
         alertNote(`TIA Portal: building the Comfort/Advanced screen (${W} x ${H})…`);
-        const spec = window.PBHMI.tiaSpec(scene, W, H), png = await window.PBHMI.specPngs(spec);
-        const b = await window.pbNative.tia({ cmd: 'build_classic', spec, png });
-        window.alert('TIA Portal: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
-      } catch (e) { window.alert('TIA Portal: ' + e.message); } finally { tiaRun = false; }
+        const spec = window.PBHMI.tiaSpec(plant, W, H), png = await window.PBHMI.specPngs(spec);
+        const b = await window.pbNative.tia({ cmd: 'build_classic', spec, png, hmi: t.name, conn });
+        tell('TIA Portal: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
+      } catch (e) { tell('TIA Portal: ' + e.message); } finally { tiaRun = false; }
       return;
     }
     if (what !== 'tia-build' || tiaRun) return;
@@ -1433,13 +1467,13 @@ if (window.pbNative && window.pbNative.onMenu) {
     try {
       alertNote('TIA Portal: connecting to the open project…');
       const a = await window.pbNative.tia({ cmd: 'size' });
-      if (!a.ok) { window.alert('TIA Portal: ' + (a.error || a.msg)); return; }
+      if (!a.ok) { tell('TIA Portal: ' + (a.error || a.msg)); return; }
       const m = /(\d+)x(\d+)/.exec(a.msg || ''), W = m ? +m[1] : 800, H = m ? +m[2] : 480;
       alertNote(`TIA Portal: building the screen (${W} x ${H})…`);
       const spec = window.PBHMI.tiaSpec(scene, W, H);
       const b = await window.pbNative.tia({ cmd: 'build', spec });
-      window.alert('TIA Portal: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
-    } catch (e) { window.alert('TIA Portal: ' + e.message); } finally { tiaRun = false; }
+      tell('TIA Portal: ' + (b.ok ? b.msg : 'failed. ' + (b.error || b.msg)) + '\n\nDetails: Help > Connection log');
+    } catch (e) { tell('TIA Portal: ' + e.message); } finally { tiaRun = false; }
   });
 }
 /* ---------- Photo to HMI graphic (picture.js): photo -> flat HMI picture -> SVG / PNG / BMP and a Picture element ---------- */

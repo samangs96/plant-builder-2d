@@ -109,6 +109,12 @@ table.psig select { font-size: 11px; padding: 1px; }
 input.pname { width: 104px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 2px 4px; }
 td.ty { white-space: nowrap; } td.ty .t { font-size: 11px; color: var(--mut); margin-left: 3px; }
 #p-io .btns button { padding: 4px 7px; }
+#p-io table { table-layout: fixed; width: 100%; }
+#p-io th:nth-child(2) { width: 58px; }
+#p-io th:nth-child(3) { width: 62px; }
+#p-io th:nth-child(4) { width: 76px; }
+#p-io input.pname, #p-io input.adr { width: 100%; box-sizing: border-box; }
+#p-io td input[type=number] { width: 100%; box-sizing: border-box; }
 #p-io td.tag .mean { display: block; font-family: system-ui, "Segoe UI", sans-serif; font-size: 11px; color: var(--mut); white-space: normal; max-width: 130px; line-height: 1.25; margin-top: 2px; }
 #p-io td { vertical-align: top; padding-top: 5px; padding-bottom: 5px; }
 table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
@@ -300,6 +306,16 @@ dialog.xwide { width: min(1320px, 98vw); }
   <div class="hd"><b id="askT">Name</b></div>
   <div class="bd"><input type="text" id="askV" maxlength="40" style="width:100%;box-sizing:border-box"></div>
   <div class="ft"><button id="askNo">Cancel</button><button id="askOk" class="pri">OK</button></div>
+</dialog>
+<dialog id="dlgTell" style="width:min(520px,94vw)">
+  <div class="hd"><b id="tellT"></b></div>
+  <div class="bd" id="tellB"></div>
+  <div class="ft"><button id="tellOk" class="pri">OK</button></div>
+</dialog>
+<dialog id="dlgPick" style="width:min(520px,94vw)">
+  <div class="hd"><b id="pickT"></b></div>
+  <div class="bd" id="pickB"></div>
+  <div class="ft"><button id="pickNo">Cancel</button><button id="pickOk" class="pri">Build</button></div>
 </dialog>
 <dialog id="dlgAsm" class="xwide">
   <div class="hd"><b>Machine from parts</b><input type="text" id="amName" maxlength="24" title="Name on the machine" style="margin:0 10px;width:170px">

@@ -10,10 +10,11 @@ function Note([string]$s) { try { [IO.File]::AppendAllText($Out, $s + "`r`n", $u
 function Log([string]$s) { Note $s; Say @{ log = $s } }
 $global:pbErrors = 0
 function Warn([string]$s) { $global:pbErrors++; Log ('  ! ' + $s) }
-function Done([bool]$ok, [string]$msg) { Note ('DONE ' + $ok + ' ' + $msg); Say @{ done = $true; ok = $ok; msg = $msg; error = $(if ($ok) { '' } else { $msg }) }; exit 0 }
+$global:tia = $null
+function Done([bool]$ok, [string]$msg, $data) { if ($global:tia) { try { $global:tia.Dispose() } catch {}; $global:tia = $null }; Note ('DONE ' + $ok + ' ' + $msg); Say @{ done = $true; ok = $ok; msg = $msg; error = $(if ($ok) { '' } else { $msg }); data = $data }; exit 0 }
 
 # (not $job: PowerShell names ignore case and $Job is a [string] parameter)
-$work = Get-Content -Raw -Path $Job | ConvertFrom-Json
+$work = [IO.File]::ReadAllText($Job, $utf8) | ConvertFrom-Json
 Note ('job ' + $work.cmd + ' ' + (Get-Date -Format s) + ' PowerShell ' + $PSVersionTable.PSVersion + ' CLR ' + [Environment]::Version)
 
 # ---------- find TIA Portal Openness (Siemens.Engineering.dll) ----------
@@ -66,6 +67,8 @@ public static class PbResolve {
 }
 '@
 [PbResolve]::Hook([string[]]$pbDirs)
+
+. (Join-Path $PSScriptRoot 'tia_classic.ps1')
 
 # group membership (TIA refuses Openness to users outside "Siemens TIA Openness")
 $groups = (whoami /groups) -join "`n"
@@ -134,8 +137,8 @@ try {
           foreach ($pr in $sw.GetType().GetProperties()) { Note ('    HmiSoftware.' + $pr.Name + ' : ' + $pr.PropertyType.FullName) }
           foreach ($s in $sw.Screens) { foreach ($it in $s.ScreenItems) { Note ('    item ' + $s.Name + '/' + $it.Name + ' : ' + $it.GetType().FullName) } }
         }
-        if ($tn -match 'Hmi\.HmiTarget') {
-          # classic HMI (Basic, Comfort, Advanced): its screens, tags, lists and connections as XML (for the screen builder)
+        if ($tn -match 'Hmi\.HmiTarget' -and $work.export) {
+          # for development only (job field export): classic HMI (Basic, Comfort, Advanced): its screens, tags, lists and connections as XML (for the screen builder)
           $ex = Join-Path (Split-Path $Out) ('tia_export_classic\' + (Get-Date -Format 'yyyyMMdd_HHmmss')); New-Item -ItemType Directory -Force -Path $ex | Out-Null
           $eo = [Enum]::Parse((T 'Siemens.Engineering.ExportOptions'), 'WithDefaults')
           function ExpAll($items, [string]$kind) { foreach ($o in $items) { try { $o.Export((New-Object IO.FileInfo (Join-Path $ex ($sw.Name + '_' + $kind + '_' + ($o.Name -replace '[^\w]', '_') + '.xml'))), $eo); Note ('    exported ' + $kind + ' ' + $o.Name) } catch { Note ('    export ' + $kind + ' ' + $o.Name + ': ' + $_.Exception.Message) } } }
@@ -189,122 +192,13 @@ try {
     $tia.Dispose()
     Done $true ('Connected to TIA Portal, project ' + $proj.Name + '. See the details file.')
   }
-  # ---------- WinCC Comfort / Advanced panel (classic HMI): screen from SimaticML files made by wincc_classic.js ----------
-  if ($work.cmd -eq 'size_classic' -or $work.cmd -eq 'build_classic') {
-    $hmi = $null; $hmiDev = $null
-    # a device with one software gives its pair unrolled (device item, software): look at every object, keep the HmiTarget
-    foreach ($dev in AllDevices $proj) {
-      foreach ($x in @(Softwares $dev)) {
-        $sw = $(if ($x -is [array]) { $x[-1] } else { $x })
-        if (-not $hmi -and $sw -and $sw.GetType().FullName -match 'Hmi\.HmiTarget$' -and (-not $work.hmi -or $sw.Name -eq $work.hmi -or $dev.Name -eq $work.hmi)) { $hmi = $sw; $hmiDev = $dev }
-      }
-    }
-    $devName = $(if ($hmiDev) { [string]$hmiDev.Name } else { '' })
-    if ($hmi) { Log ('Panel found: device ' + $devName + ', software ' + $hmi.Name + ', connections ' + @($hmi.Connections).Count) }
-    if (-not $hmi) { $tia.Dispose(); Done $false 'No WinCC Comfort/Advanced panel in this project. Add one in TIA Portal (Add new device > HMI > SIMATIC Comfort Panel), then try again.' }
-    $scrs = @($hmi.ScreenFolder.Screens)
-    $W = 800; $H = 480
-    # the screen size of the panel: from the export of a screen it already has (Screen has no Width attribute in Openness)
-    try {
-      if ($scrs.Count) {
-        $xf = Join-Path ([IO.Path]::GetTempPath()) ('pb_size_' + [Guid]::NewGuid().ToString('N') + '.xml')
-        $scrs[0].Export((New-Object IO.FileInfo $xf), [Enum]::Parse((T 'Siemens.Engineering.ExportOptions'), 'None'))
-        $sx = [IO.File]::ReadAllText($xf)
-        if ($sx -match '<Width>(\d+)</Width>') { $W = [int]$Matches[1] }; if ($sx -match '<Height>(\d+)</Height>') { $H = [int]$Matches[1] }
-      }
-    } catch { Note ('screen size: ' + $_.Exception.Message) }
-    if ($work.cmd -eq 'size_classic') { $tia.Dispose(); Done $true ('' + $W + 'x' + $H + ' ' + $devName) }
-    $dir = [string]$work.dir
-    # the PLC connection: a connection in the panel's own Connections editor. Openness does not list the ones drawn in
-    # Devices & networks, and an import with a wrong connection name can close TIA Portal, so no name is guessed.
-    $conn = $null
-    if ($true) {
-      # first choice: the connection the panel's own HMI tags already use. An integrated connection (drawn in
-      # Devices & networks, or made by dragging a PLC tag onto a screen) is not in Connections, but its tags name it
-      foreach ($tt in @($hmi.TagFolder.TagTables)) {
-        if ($conn) { break }
-        if ($tt.Name -eq 'PlantBuilder') { continue }
-        try {
-          $xf = Join-Path ([IO.Path]::GetTempPath()) ('pb_conn_' + [Guid]::NewGuid().ToString('N') + '.xml')
-          $tt.Export((New-Object IO.FileInfo $xf), [Enum]::Parse((T 'Siemens.Engineering.ExportOptions'), 'None'))
-          $m = [regex]::Match([IO.File]::ReadAllText($xf), '<Connection TargetID="@OpenLink">\s*<Name>([^<]+)</Name>')
-          if ($m.Success) { $conn = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value); Log ('Connection from tag table ' + $tt.Name + ': ' + $conn) }
-        } catch { Note ('tag table ' + $tt.Name + ': ' + $_.Exception.Message) }
-      }
-    }
-    if (-not $conn) { $conn = @($hmi.Connections | ForEach-Object { [string]$_.Name }) | Select-Object -First 1 }
-    if (-not $conn) { $tia.Dispose(); Done $false ('The panel ' + $devName + ' has no PLC connection that Openness can see. In TIA Portal drag one PLC tag onto a screen of ' + $devName + ' (this makes the connection and an HMI tag that names it), or add one in ' + $devName + ' > Connections. Then try again.') }
-    Log ('Panel ' + $devName + ' (' + $W + ' x ' + $H + '), connection ' + $conn)
-    $tImp = [Enum]::Parse((T 'Siemens.Engineering.ImportOptions'), 'Override')
-    function Why($e) { $m = $e.Exception.Message; $x = $e.Exception.InnerException; while ($x) { $m += ' | ' + $x.Message; $x = $x.InnerException }; return $m }
-    # pictures (PNG) as project graphics
-    $gp = GetSvc $proj (T 'Siemens.Engineering.Hmi.Globalization.GraphicsProvider'); $ng = 0
-    foreach ($g in @($work.graphics)) {
-      if (-not $g) { continue }
-      try { [void]$gp.Graphics.Import((New-Object IO.FileInfo (Join-Path $dir ($g.name + '.xml'))), $tImp); $ng++ } catch { Warn ('graphic ' + $g.name + ': ' + (Why $_)) }
-    }
-    Log ('Pictures: ' + $ng + ' of ' + @($work.graphics).Count)
-    # the tag table "PlantBuilder" on the panel's connection (absolute addresses of the I/O table)
-    $tf = Join-Path $dir 'tags.xml'
-    [IO.File]::WriteAllText($tf, ([IO.File]::ReadAllText($tf, $utf8)).Replace('@@CONN@@', [System.Security.SecurityElement]::Escape($conn)), $utf8)
-    try { [void]$hmi.TagFolder.TagTables.Import((New-Object IO.FileInfo $tf), $tImp); Log ('Tag table PlantBuilder: ' + $work.tagCount + ' tags on ' + $conn) } catch { Warn ('tag table: ' + (Why $_)); $tia.Dispose(); Done $false ('TIA Portal did not take the tag table: ' + (Why $_)) }
-    # the screen: same number as before when it exists, else the next free number
-    $name = [string]$work.name; $num = 0; $max = 0
-    # Openness has no Number attribute on a classic screen: the same screen is replaced by name, a new one gets the first free number
-    $exist = @($hmi.ScreenFolder.Screens | Where-Object { $_.Name -eq $name }).Count -gt 0
-    $sf = Join-Path $dir 'screen.xml'
-    $sxml = ([IO.File]::ReadAllText($sf, $utf8))
-    if ($exist) {
-      # keep its number: read it from an export of that screen
-      try {
-        $xf = Join-Path ([IO.Path]::GetTempPath()) ('pb_num_' + [Guid]::NewGuid().ToString('N') + '.xml')
-        (@($hmi.ScreenFolder.Screens | Where-Object { $_.Name -eq $name })[0]).Export((New-Object IO.FileInfo $xf), [Enum]::Parse((T 'Siemens.Engineering.ExportOptions'), 'None'))
-        $tx = [IO.File]::ReadAllText($xf); if ($tx -match '<Number>(\d+)</Number>') { $num = [int]$Matches[1] } else { $num = 1 }
-      } catch { Note ('screen number: ' + $_.Exception.Message) }
-    } else {
-      # numbers the other screens use
-      $used = @{}
-      foreach ($s in @($hmi.ScreenFolder.Screens)) {
-        try {
-          $xf = Join-Path ([IO.Path]::GetTempPath()) ('pb_num_' + [Guid]::NewGuid().ToString('N') + '.xml')
-          $s.Export((New-Object IO.FileInfo $xf), [Enum]::Parse((T 'Siemens.Engineering.ExportOptions'), 'None'))
-          $tx = [IO.File]::ReadAllText($xf)
-          # an export without defaults leaves out the default number 1
-          if ($tx -match '<Number>(\d+)</Number>') { $used[[int]$Matches[1]] = 1 } else { $used[1] = 1 }
-        } catch { Note ('screen number: ' + $_.Exception.Message) }
-      }
-      $num = 1; while ($used.ContainsKey($num)) { $num++ }
-      # numbers could not be read: a number well above the screens there are (a used number closes the import)
-      if ($used.Count -eq 0) { $num = 50 + @($hmi.ScreenFolder.Screens).Count }
-      Log ('Screen numbers in use: ' + (($used.Keys | Sort-Object) -join ', ') + ' (' + @($hmi.ScreenFolder.Screens).Count + ' screens); new screen gets ' + $num)
-    }
-    [IO.File]::WriteAllText($sf, $sxml.Replace('@@NUM@@', [string]$num), $utf8)
-    $noPics = $false
-    if ($work.noPics) {
-      # import without the pictures (a failed import can close TIA Portal)
-      $x = [regex]::Replace([IO.File]::ReadAllText($sf, $utf8), '<LinkList><Picture TargetID="@OpenLink"><Name>[^<]*</Name></Picture></LinkList>', '')
-      [IO.File]::WriteAllText($sf, $x, $utf8); $noPics = $true
-    }
-    try { [void]$hmi.ScreenFolder.Screens.Import((New-Object IO.FileInfo $sf), $tImp); Log ('Screen ' + $name + ' (number ' + $num + '): ' + $work.count + ' objects') }
-    catch { Warn ('screen: ' + (Why $_)); $tia.Dispose(); Done $false ('TIA Portal did not take the screen: ' + (Why $_)) }
-    # compile the panel
-    $state = ''; $ne = 0; $nw = 0
-    try {
-      $cs = GetSvc $hmi (T 'Siemens.Engineering.Compiler.ICompilable')
-      if ($cs) {
-        $res = $cs.Compile(); $state = [string]$res.State; $ne = [int]$res.ErrorCount; $nw = [int]$res.WarningCount
-        $stack = New-Object System.Collections.Stack; foreach ($m in $res.Messages) { $stack.Push($m) }; $k = 0
-        while ($stack.Count -and $k -lt 400) { $m = $stack.Pop(); $k++; if ([string]$m.State -match 'Error|Warning') { Note ('  compile ' + $m.State + ': ' + $m.Path + ' ' + $m.Description) }; foreach ($c in $m.Messages) { $stack.Push($c) } }
-        Log ('Compile: ' + $state + ', errors ' + $ne + ', warnings ' + $nw)
-      }
-    } catch { Note ('compile: ' + (Why $_)) }
-    $tia.Dispose()
-    Done ($ne -eq 0) ('Screen "' + $name + '" built on ' + $devName + ': ' + $work.count + ' objects, ' + $work.tagCount + ' tags on ' + $conn + ', ' + $ng + ' pictures. Compile: ' + $(if ($state) { $state + ', errors ' + $ne + ', warnings ' + $nw } else { 'not run' }) + '.' + $(if ($noPics) { ' The machine pictures are in Project graphics (names end in _png) but are not linked to the screen yet.' } else { '' }) + ' Not saved: check it, then save the project in TIA Portal.')
-  }
+  # ---------- WinCC Basic / Comfort / Advanced panel (classic HMI): see tia_classic.ps1 ----------
+  if ($work.cmd -eq 'size_classic') { ClassicSizeJob $proj $work }
+  if ($work.cmd -eq 'build_classic') { ClassicBuildJob $proj $work $tiaVer }
   # ---------- the HMI (WinCC Unified) and the PLC of the project ----------
   $hmi = $null; $plc = $null
   foreach ($dev in AllDevices $proj) { foreach ($p in Softwares $dev) { $tn = $p[1].GetType().FullName; if (-not $hmi -and $tn -match 'HmiUnified.HmiSoftware') { $hmi = $p[1] }; if (-not $plc -and $tn -match 'PlcSoftware') { $plc = $p[1] } } }
-  if (-not $hmi) { $tia.Dispose(); Done $false 'No WinCC Unified HMI in this project (Comfort/Advanced panels are not supported by this button yet).' }
+  if (-not $hmi) { $tia.Dispose(); Done $false 'No WinCC Unified HMI in this project. For a Comfort or Advanced panel use HMI > Siemens TIA Portal > Build screen: Comfort / Advanced panel.' }
   $first = $hmi.Screens | Select-Object -First 1
   $W = 800; $H = 480; if ($first) { $W = [int]$first.Width; $H = [int]$first.Height }
   if ($work.cmd -eq 'size') { $tia.Dispose(); Done $true ('' + $W + 'x' + $H + ' ' + $hmi.Name) }

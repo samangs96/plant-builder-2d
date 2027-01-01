@@ -179,11 +179,12 @@ function runTia(job, kind) {
 ipcMain.handle('pb:tia', (ev, job) => {
   job = job || { cmd: 'info' };
   if (job.cmd !== 'build_classic') return runTia(job);
-  /* WinCC Comfort / Advanced: the screen, the tags and the pictures as SimaticML files; tia.ps1 imports them */
+  if (tiaBusy) return { ok: false, error: 'A TIA Portal / TwinCAT job is already running.' };
+  /* WinCC Basic / Comfort / Advanced: the screen, the tags and the pictures as SimaticML files; tia_classic.ps1 imports them */
   try {
     delete require.cache[require.resolve('./drivers/wincc_classic')];
     const C = require('./drivers/wincc_classic'), r = C.build(job.spec, {});
-    const dir = path.join(app.getPath('temp'), 'pb_classic_' + Date.now());
+    const dir = path.join(app.getPath('temp'), 'pb_classic'); /* the same folder every time: written over, it does not grow */
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'screen.xml'), r.screen); fs.writeFileSync(path.join(dir, 'tags.xml'), r.tags);
     const graphics = [];
@@ -194,7 +195,7 @@ ipcMain.handle('pb:tia', (ev, job) => {
       fs.writeFileSync(path.join(dir, g.name + '.xml'), C.graphicXml(g.name, g.name + ' files\\DefaultImageStream.png'));
       graphics.push({ name: g.name });
     }
-    return runTia({ cmd: 'build_classic', dir, name: job.spec.screen.name, count: r.count, tagCount: r.tagCount, graphics, hmi: job.hmi || '' });
+    return runTia({ cmd: 'build_classic', dir, name: job.spec.screen.name, count: r.count, tagCount: r.tagCount, graphics, hmi: job.hmi || '', conn: job.conn || '', backup: path.join(outDir(), 'TIA backup') });
   } catch (e) { return Promise.resolve({ ok: false, error: e.message }); }
 });
 /* TwinCAT: the page sends the screen spec and the pictures as PNG; the visualization file is made here */
