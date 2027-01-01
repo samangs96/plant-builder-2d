@@ -140,15 +140,19 @@ project: it only gives the inputs and reads the outputs.
 
 ## 8. Get the HMI: TIA Portal, TwinCAT, CODESYS
 
-**One click into the engineering software** (Windows app, menu **Tools**):
+**One click into the engineering software** (Windows app, menu **HMI**, one submenu per tool):
 
-- **Build HMI screen in TIA Portal**: a WinCC Unified screen is built in your open TIA Portal project
-  through TIA Portal Openness. A signal whose address is already in your PLC tag table is tied to
-  your own tag (never a second tag on the same address); a signal without an address gets an
-  internal HMI tag. The project is not saved: check it, then save it yourself.
-- **Build screen in TwinCAT**: a TwinCAT PLC visualization in your open solution.
-- **Build screen in CODESYS**: a CODESYS visualization in your project (Plant Builder can also start
-  CODESYS with a project for you).
+- **HMI > Siemens TIA Portal > Build screen: WinCC Unified panel**: a WinCC Unified screen is built in
+  your open TIA Portal project through TIA Portal Openness. A signal whose address is already in your
+  PLC tag table is tied to your own tag (never a second tag on the same address); a signal without an
+  address gets an internal HMI tag. The project is not saved: check it, then save it yourself.
+- **HMI > Siemens TIA Portal > Build screen: Comfort / Advanced panel**: the same screen for a WinCC
+  Comfort/Advanced panel (TP1200 Comfort, WinCC RT Advanced). Connect the panel the easy way first:
+  drag one PLC tag onto any screen of the panel; Plant Builder then uses that connection for all tags.
+- **HMI > Beckhoff TwinCAT > Build screen**: a TwinCAT PLC visualization in your open solution.
+- **HMI > CODESYS > Build screen**: a CODESYS visualization in your project (Plant Builder can also
+  start CODESYS with a project for you).
+- Each tool also has **Check connection**, which shows what Plant Builder sees without changing anything.
 
 ![The screen built in TIA Portal V21 (WinCC Unified)](tutorial/09_tia_unified.jpg)
 

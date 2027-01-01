@@ -699,7 +699,7 @@ function pipe(el, s) {
 function text(el) {
   return `<text x="0" y="0" font-family="Arial, sans-serif" font-size="${el.size || 18}" font-weight="700" fill="#37474f">${esc(el.text || '')}</text>`;
 }
-/* a picture made from a photo (Tools > Photo to HMI graphic). Stored as plain data and checked here, because plant files can come from anywhere. */
+/* a picture made from a photo (HMI > Photo to HMI graphic). Stored as plain data and checked here, because plant files can come from anywhere. */
 const PIC_HEX = /^#[0-9a-f]{6}$/i, PIC_D = /^[MLQZ0-9 .-]*$/;
 function pic(el) {
   const p = el.pic, w = Math.max(10, +el.w || 160);

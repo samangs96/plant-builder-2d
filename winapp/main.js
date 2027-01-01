@@ -29,29 +29,39 @@ function createWindow() {
 }
 
 function menu() {
+  const send = (what) => () => { if (win) win.webContents.send('pb:menu', what); };
+  const check = (name, kind) => () => runTia({ cmd: 'info' }, kind).then((r) => dialog.showMessageBox(win, { type: r.ok ? 'info' : 'warning', title: name, message: r.ok ? name + ': connection OK' : name + ': check failed', detail: (r.msg || r.error || '') + '\n\nDetails: ' + tiaLog(kind) }));
+  /* one submenu per engineering tool: build the screen there, or check that Plant Builder can reach it */
   const t = [
     { label: 'File', submenu: [
       { label: 'Open export folder', click: () => shell.openPath(outDir()) },
       { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
     { label: 'View', submenu: [
-      { role: 'reload', label: 'Reload' }, { type: 'separator' },
-      { role: 'resetZoom', label: 'Actual size' }, { role: 'zoomIn', label: 'Zoom in' }, { role: 'zoomOut', label: 'Zoom out' }, { type: 'separator' },
+      { role: 'resetZoom', label: 'Actual size' }, { role: 'zoomIn', label: 'Zoom in' }, { role: 'zoomOut', label: 'Zoom out' },
+      { type: 'separator' },
       { role: 'togglefullscreen', label: 'Full screen' },
       { label: 'Touch panel mode (kiosk)', type: 'checkbox', checked: process.argv.includes('--kiosk'), click: (m) => { if (win) win.setKiosk(m.checked); } },
-      { type: 'separator' }, { role: 'toggleDevTools', label: 'Developer tools' }] },
-    { label: 'Tools', submenu: [
-      { label: 'Photo to HMI graphic…', click: () => { if (win) win.webContents.send('pb:menu', 'pic'); } },
       { type: 'separator' },
-      { label: 'Build HMI screen in TIA Portal', click: () => { if (win) win.webContents.send('pb:menu', 'tia-build'); } },
-      { label: 'Build screen in TIA Portal (Comfort/Advanced panel)', click: () => { if (win) win.webContents.send('pb:menu', 'tia-build-classic'); } },
-      { label: 'TIA Portal check', click: () => runTia({ cmd: 'info' }).then((r) => dialog.showMessageBox(win, { type: r.ok ? 'info' : 'warning', title: 'TIA Portal', message: r.ok ? 'TIA Portal check done' : 'TIA Portal check failed', detail: (r.msg || r.error || '') + '\n\nDetails: ' + tiaLog() })) },
+      { role: 'reload', label: 'Reload' }] },
+    { label: 'HMI', submenu: [
+      { label: 'Siemens TIA Portal', submenu: [
+        { label: 'Build screen: WinCC Unified panel', click: send('tia-build') },
+        { label: 'Build screen: Comfort / Advanced panel', click: send('tia-build-classic') },
+        { type: 'separator' },
+        { label: 'Check connection to TIA Portal', click: check('TIA Portal') }] },
+      { label: 'Beckhoff TwinCAT', submenu: [
+        { label: 'Build screen (TwinCAT HMI)', click: send('tc-build') },
+        { type: 'separator' },
+        { label: 'Check connection to TwinCAT', click: check('TwinCAT', 'tc') }] },
+      { label: 'CODESYS', submenu: [
+        { label: 'Build screen (CODESYS visualization)', click: send('cds-build') }] },
       { type: 'separator' },
-      { label: 'Build screen in TwinCAT', click: () => { if (win) win.webContents.send('pb:menu', 'tc-build'); } },
-      { label: 'Build screen in CODESYS', click: () => { if (win) win.webContents.send('pb:menu', 'cds-build'); } },
-      { label: 'TwinCAT check', click: () => runTia({ cmd: 'info' }, 'tc').then((r) => dialog.showMessageBox(win, { type: r.ok ? 'info' : 'warning', title: 'TwinCAT', message: r.ok ? 'TwinCAT check done' : 'TwinCAT check failed', detail: (r.msg || r.error || '') + '\n\nDetails: ' + tiaLog('tc') })) }] },
+      { label: 'Photo to HMI graphic…', click: send('pic') }] },
     { label: 'Help', submenu: [
-      { label: 'Connection log', click: () => dialog.showMessageBox(win, { type: 'info', title: 'Connection log', message: 'Last messages', detail: logLines.slice(-40).join('\n') || '(empty)' }) },
       { label: 'Read me', click: () => shell.openPath(path.join(__dirname, 'README.txt')) },
+      { label: 'Connection log', click: () => dialog.showMessageBox(win, { type: 'info', title: 'Connection log', message: 'Last messages', detail: logLines.slice(-40).join('\n') || '(empty)' }) },
+      { type: 'separator' },
+      { role: 'toggleDevTools', label: 'Developer tools' },
       { label: 'About', click: () => dialog.showMessageBox(win, { type: 'info', title: 'Plant Builder 2D', message: 'Plant Builder 2D ' + app.getVersion(), detail: 'Electron ' + process.versions.electron + ', Node ' + process.versions.node }) }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(t));

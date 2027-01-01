@@ -55,9 +55,12 @@ main { display: grid; grid-template-columns: 172px 1fr 320px; height: calc(100% 
 .aibox .btns { margin-top: 6px; }
 .row > select { min-width: 0; max-width: 62%; text-overflow: ellipsis; }
 .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.sechd { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 0; } .sechd b { font-size: 14px; }
 .btns button { padding: 4px 9px; }
 .note { background: #fff8e1; border: 1px solid #f3dfa6; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 8px 0; }
 .note.blue { background: var(--pri2); border-color: #c9dbf3; }
+.connst { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .connst .small { flex: 1 1 100%; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #b0bec5; flex: none; } .dot.on { background: #43a047; box-shadow: 0 0 0 3px rgba(67,160,71,.18); }
 .conn .row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; margin: 6px 0; }
 .conn .row > span:first-child { white-space: nowrap; }
 .conn .row select, .conn .row input { width: 100%; min-width: 0; box-sizing: border-box; }
@@ -88,6 +91,11 @@ input.adr.bad { border-color: #c62828; background: #ffebee; }
 table.psig td { vertical-align: top; padding: 3px 4px; }
 .aisec { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; }
 .aisec h4 { margin: 0 0 6px; font-size: 13px; }
+details.aisec > summary { cursor: pointer; font-weight: 600; font-size: 13px; list-style: none; display: flex; align-items: center; gap: 6px; }
+details.aisec > summary::-webkit-details-marker { display: none; }
+details.aisec > summary::before { content: '▸'; color: var(--mut); font-size: 11px; width: 10px; }
+details.aisec[open] > summary::before { content: '▾'; }
+details.aisec[open] > summary { margin-bottom: 6px; }
 .aif { font-size: 12px; padding: 4px 6px; border-radius: 5px; margin: 3px 0; border-left: 4px solid #90a4ae; background: #f5f7f9; }
 .aif.alarm { border-color: #e53935; background: #fdecea; } .aif.warn { border-color: #fb8c00; background: #fff4e5; } .aif.ok { border-color: #43a047; background: #edf7ee; }
 .aif .fix { color: #455a64; display: block; margin-top: 2px; }
@@ -100,7 +108,9 @@ table.psig td.tag .mean { font-family: system-ui, "Segoe UI", sans-serif; font-s
 table.psig select { font-size: 11px; padding: 1px; }
 input.pname { width: 104px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 2px 4px; }
 td.ty { white-space: nowrap; } td.ty .t { font-size: 11px; color: var(--mut); margin-left: 3px; }
-td.mean { min-width: 170px; }
+#p-io .btns button { padding: 4px 7px; }
+#p-io td.tag .mean { display: block; font-family: system-ui, "Segoe UI", sans-serif; font-size: 11px; color: var(--mut); white-space: normal; max-width: 130px; line-height: 1.25; margin-top: 2px; }
+#p-io td { vertical-align: top; padding-top: 5px; padding-bottom: 5px; }
 table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
 th, td { text-align: left; padding: 4px 5px; border-bottom: 1px solid #eef1f4; vertical-align: middle; }
 th { color: var(--mut); font-weight: 600; position: sticky; top: 0; background: #fff; }
@@ -230,7 +240,7 @@ dialog.xwide { width: min(1320px, 98vw); }
       <label class="row"><span>Animate conveyor belts</span><input type="checkbox" id="xBelt" checked></label>
       <label class="row"><span>Tag names in background</span><input type="checkbox" id="xLbl" checked></label>
     </div>
-    <div class="note">Experimental. The files follow the Siemens documentation but were not imported into TIA Portal yet. Each folder has a README with the steps. <b>Preview HMI</b> runs the exported script against this plant, so you can see the result first.</div>
+    <div class="note blue">The quickest way is the Windows app: menu <b>HMI</b> builds the screen straight in TIA Portal, TwinCAT or CODESYS. This ZIP is for importing by hand; each folder has a README with the steps. <b>Preview HMI</b> runs the exported script against this plant, so you can see the result first.</div>
     <div id="xMsg" class="small"></div>
   </div>
   <div class="ft"><button id="xPrev">Preview HMI</button><button id="xGo" class="pri">Download ZIP</button></div>
@@ -284,7 +294,7 @@ dialog.xwide { width: min(1320px, 98vw); }
     <div class="mpslots" id="mpSlots"></div>
     <div class="mplist" id="mpOut" data-side="Q"></div>
   </div></div>
-  <div class="ft"><span class="small mut" id="mpMsg" style="margin-right:auto"></span><button id="mpMore">More addresses</button><button id="mpAuto">Assign free</button><button id="mpClr">Clear all</button></div>
+  <div class="ft"><span class="small mut" id="mpMsg" style="margin-right:auto"></span><button id="mpMore">More addresses</button><label class="small" title="First byte for free bit addresses (%I / %Q)" style="display:inline-flex;align-items:center;gap:4px">Free addresses from byte <input type="number" id="mpB0" min="0" max="9999" style="width:58px"></label><button id="mpAuto">Assign free</button><button id="mpClr">Clear all</button></div>
 </dialog>
 <dialog id="dlgAsk" style="width:min(420px,94vw)">
   <div class="hd"><b id="askT">Name</b></div>

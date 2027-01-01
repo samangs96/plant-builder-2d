@@ -42,7 +42,7 @@
   CODESYS): health bar, Learned / Warning / Alarm lamps, time left, one line per reason that lights up, and
   a Maintenance done button that writes the agent's Relearn. Tested live on TwinCAT (button too), CODESYS
   (simulation) and TIA Portal V21.
-- New: Tools > Build screen in TIA Portal (Comfort/Advanced panel). The same screen, agent faceplates included,
+- New: HMI > Siemens TIA Portal > Build screen: Comfort / Advanced panel. The same screen, agent faceplates included,
   for a WinCC Comfort/Advanced panel (for example TP1200 Comfort), made through TIA Portal Openness: a tag
   table "PlantBuilder" with the absolute addresses on the panel's PLC connection, the machine pictures as
   project graphics, lamps and level bars as range animations, buttons with SetBit/ResetBit (stop buttons

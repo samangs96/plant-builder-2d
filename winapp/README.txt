@@ -138,7 +138,7 @@ WinCC
   Straight into TIA Portal (WinCC Unified panels, TIA Portal V21 with Openness):
   1. Open your project in TIA Portal. Your Windows user must be in the group "Siemens TIA Openness"
      (Computer Management > Local Users and Groups; sign out and in again after adding it).
-  2. In Plant Builder: Tools > Build HMI screen in TIA Portal. The first time, TIA asks for Openness
+  2. In Plant Builder: HMI > Siemens TIA Portal > Build screen: WinCC Unified panel. The first time, TIA asks for Openness
      access: answer Yes.
   3. The app makes the screen PB_<plant name> with the pictures of the plant, real buttons
      (press/release writes HMI_<signal> tags, %M100.0 and up) and lamps or number fields for the
@@ -146,15 +146,22 @@ WinCC
      Pressing it again updates the same screen. Nothing is downloaded, nothing goes online.
   4. Check the screen and save the project in TIA Portal yourself. Two plants on one PLC can use
      the same I/Q addresses: the message says so; change them in the PLC tag table "PlantBuilder".
-  Tools > TIA Portal check shows what the app sees. Details: tia_last.log next to main.js.
+  HMI > Siemens TIA Portal > Check connection shows what the app sees. Details: tia_last.log next to main.js.
 
-  TwinCAT 3 (Tools > Build screen in TwinCAT): open your project in TwinCAT XAE first. Plant Builder adds,
+  WinCC Comfort / Advanced panels (HMI > Siemens TIA Portal > Build screen: Comfort / Advanced panel):
+  the same screen with a tag table "PlantBuilder" on the absolute addresses of the I/O table. Connect the
+  panel first the easy way: drag one PLC tag onto any screen of the panel (TIA makes the connection); the
+  app then puts every tag on that connection. For the simulation with PLCSIM Advanced: PLCSIM in TCP/IP
+  mode, S7ONLINE (Set PG/PC Interface) on "Siemens PLCSIM Virtual Ethernet Adapter.TCPIP.1", and that
+  Windows adapter on an address of the PLC's subnet (for example 192.168.0.2 / 255.255.255.0).
+
+  TwinCAT 3 (HMI > Beckhoff TwinCAT > Build screen): open your project in TwinCAT XAE first. Plant Builder adds,
   through Beckhoff's Automation Interface, the visualization PB_<plant> (pictures, lamps, value fields, buttons),
   the image pool PB_<plant>_Img (PNG files in <PLC project>\Images) and the GVL PlantHMI (one BOOL per button,
   TRUE while pressed). Lamps and values read GVL PlantIO (I/O tab > TwinCAT GVL). Build the PLC project to
   check, then save. Pressing it again replaces only these Plant Builder objects. Log: tc_last.log.
 
-  CODESYS (Tools > Build screen in CODESYS): Plant Builder writes the screen, the pictures and a script to
+  CODESYS (HMI > CODESYS > Build screen): Plant Builder writes the screen, the pictures and a script to
   Documents\Plant Builder\CODESYS. In the CODESYS that has your project open: Tools > Scripting >
   Execute Script File... > PlantBuilder_Screen.py (the path is on the clipboard). Or let Plant Builder start
   CODESYS with a project file. It adds the visualization PB_<plant>, the image pool PB_<plant>_Img and the GVL

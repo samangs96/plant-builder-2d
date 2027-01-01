@@ -291,6 +291,22 @@ function askText(title, v) {
     d.showModal(); inp.focus(); inp.select();
   });
 }
+/* a small drop-down menu under a button: items {label, title, fn} or {head} (a grey heading) */
+function popMenu(anchor, items) {
+  let box = $('popMenu');
+  if (!box) { box = document.createElement('div'); box.id = 'popMenu'; box.className = 'ctxm'; document.body.appendChild(box); }
+  if (!box.hidden && box.dataset.for === anchor.id) { box.hidden = true; return; }
+  box.dataset.for = anchor.id || '';
+  box.innerHTML = items.map((it, k) => it.head ? `<div class="small mut" style="padding:6px 12px 2px">${esc(it.head)}</div>` : `<button data-k="${k}" title="${esc(it.title || '')}">${esc(it.label)}</button>`).join('');
+  const r = anchor.getBoundingClientRect();
+  box.hidden = false;
+  box.style.left = Math.max(4, Math.min(r.left, window.innerWidth - box.offsetWidth - 8)) + 'px';
+  box.style.top = Math.min(r.bottom + 2, window.innerHeight - box.offsetHeight - 8) + 'px';
+  const close = () => { box.hidden = true; document.removeEventListener('pointerdown', away, true); };
+  const away = (e) => { if (!box.contains(e.target) && e.target !== anchor) close(); };
+  setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+  box.onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; close(); const it = items[+b.dataset.k]; if (it && it.fn) it.fn(); };
+}
 function myMenu(i, ev) {
   const m = myMachines()[i]; if (!m) return;
   let box = $('myMenu');
@@ -517,11 +533,11 @@ function renameRefs(a, b) {
 /* ---------- side panel ---------- */
 const val = (s) => { const v = s.d === 'Q' ? sim.Q[s.tag] : sim.I[s.tag]; return s.t === 'Bool' ? (v ? '1' : '0') : String(v); };
 function sigRows(list, adr) {
-  return list.map((s) => `<tr title="${esc(s.desc)}"><td class="tag"><input class="pname" data-tag="${esc(s.tag)}" value="${esc(s.plc)}" title="Name in the PLC (${esc(s.tag)}). Change it to match your program; empty = ${esc(s.tag)}"></td>` +
+  return list.map((s) => `<tr title="${esc(s.desc)}"><td class="tag"><input class="pname" data-tag="${esc(s.tag)}" value="${esc(s.plc)}" title="Name in the PLC (${esc(s.tag)}). Change it to match your program; empty = ${esc(s.tag)}"><span class="mean">${esc(s.desc)}</span></td>` +
     `<td class="ty"><span class="dir ${s.d}" title="${s.d === 'I' ? 'PLC input (sensor)' : 'PLC output (actuator)'}">${s.d}</span><span class="t">${s.t}</span></td>` +
     `<td><span class="val" data-tag="${esc(s.tag)}" data-d="${s.d}"></span></td>` +
     (adr ? `<td><input class="adr${scene.io && scene.io[s.tag] && !adr[s.tag] ? ' bad' : ''}" data-tag="${esc(s.tag)}" value="${esc(adr[s.tag] || (scene.io && scene.io[s.tag]) || '')}" placeholder="—" title="${adr[s.tag] ? 'PLC address' : scene.io && scene.io[s.tag] ? 'This address does not fit the signal type: it is not used' : 'No address: not connected to the PLC I/O. Type the address your program uses.'}"></td>` : '') +
-    `<td class="small mut mean">${esc(s.desc)}</td></tr>`).join('');
+    `</tr>`).join('');
 }
 function field(f, el) {
   const v = el[f.k];
@@ -669,8 +685,7 @@ function propSigs(el) {
   const all = PB.sigsAll(el); if (!all.length) return '';
   const nm = scene.names || {}, adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : {}, used = all.filter((x) => !x.off).length;
   let h = `<div class="sighead"><b>PLC signals</b> <span class="small mut">${used} of ${all.length} used</span></div>` +
-    `<div class="small mut">Untick a signal this machine does not need: it leaves the PLC, the tag lists and the HMI. ` +
-    `Click a value to test it: ${sim.mode === 'manual' ? 'Q switches, I is forced' : 'it is forced (a Q wins over the PLC)'}; click again to release.</div><table class="psig">`;
+    `<div class="small mut" title="An unticked signal leaves the PLC, the tag lists and the HMI. A forced Q wins over the PLC.">Untick what this machine does not need. Click a value to force it, again to release.</div><table class="psig">`;
   for (const x of all) {
     const tag = el.id + '_' + x.n, plc = nm[tag] || tag;
     h += `<tr class="${x.off ? 'off' : ''}" title="${esc(x.desc)}"><td><input type="checkbox" data-use="${esc(x.n)}" ${x.off ? '' : 'checked'} title="Wired to the PLC"></td>` +
@@ -699,7 +714,7 @@ function alertNote(s) { const st = $('st'); st.innerHTML = `<b style="color:#c62
 let ws = null, plcOk = false, plcErr = '', plcAt = 0;
 /* ---------- address map: drag signals onto PLC addresses, like the driver page of Factory I/O ---------- */
 const MAP = { more: 0, drag: null };
-function openMap() { MAP.more = 0; renderMap(); if (!$('dlgMap').open) $('dlgMap').showModal(); }
+function openMap() { MAP.more = 0; $('mpB0').value = +scene.ioFrom || 0; renderMap(); if (!$('dlgMap').open) $('dlgMap').showModal(); }
 function mapSet(tag, a) {
   scene.io = Object.assign({}, scene.io || {});
   if (a) scene.io[tag] = a; else delete scene.io[tag];
@@ -767,6 +782,8 @@ function wireMap() {
   const D = $('dlgMap'); if (!D) return;
   $('mpClose').onclick = () => D.close();
   $('mpMore').onclick = () => { MAP.more++; renderMap(); };
+  const b0 = $('mpB0');
+  b0.onchange = () => { const v = Math.max(0, Math.min(9999, Math.floor(+b0.value || 0))); if (v) scene.ioFrom = v; else delete scene.ioFrom; b0.value = v; changed(); };
   $('mpAuto').onclick = () => { pushUndo(); const n = window.PBHMI.assignFree(scene, +scene.ioFrom || 0); changed(); renderMap(); renderIO(); $('mpMsg').textContent = n ? n + ' signals got a free address.' : 'Every signal has an address already.'; };
   $('mpClr').onclick = () => { if (!scene.io || !Object.keys(scene.io).length) return; pushUndo(); scene.io = {}; changed(); renderMap(); renderIO(); };
   D.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && !ev.target.closest("input")) { ev.preventDefault(); doUndo(); renderMap(); } });
@@ -781,23 +798,26 @@ function renderIO() {
   }
   const adr = window.PBHMI ? window.PBHMI.ioAddresses(scene) : null;
   const nAdr = adr ? sim.sig.filter((s) => adr[s.tag]).length : 0;
-  h += `<div class="btns"><button id="ioCopy">Copy signal list</button><button id="ioDl">CSV</button><button id="ioTia" title="Paste into a TIA PLC tag table (click the first Name cell, Ctrl+V). Only signals with an address.">Copy for TIA tags</button><button id="ioX">TIA .xlsx</button><button id="ioCds">CODESYS GVL</button><button id="ioTc">TwinCAT GVL</button></div>`;
-  h += `<div class="btns adrbar"><b>Addresses</b> <span class="small mut">${nAdr} of ${sim.sig.length} set</span><button id="ioMap" title="Drag each signal onto a PLC address, like in Factory I/O">Address map…</button><button id="ioAuto" title="Give the signals without an address the next free ones. The addresses you typed stay.">Assign free</button><label class="small" title="First byte for free bit addresses (%I / %Q)">from byte <input type="number" id="ioB0" min="0" max="9999" value="${+scene.ioFrom || 0}" style="width:52px"></label><button id="ioClr" title="Remove all addresses (Ctrl+Z brings them back)">Clear</button></div>`;
-  h += `<div class="small mut">Plant Builder gives no addresses by itself: type the ones your PLC program uses (or use the address map), like in Factory I/O. A signal without an address does not reach the PLC's inputs and outputs; with OPC UA or ADS the PLC name is enough. Click an I value to force it (Bool flips, Int: type a number, empty releases).</div>`;
+  h += `<div class="sechd"><b>Signals</b><span class="small mut">${sim.sig.length} signals, ${nAdr} with a PLC address</span></div>`;
+  h += `<div class="btns"><button id="ioMap" title="Drag each signal onto a PLC address, like in Factory I/O">Address map…</button><button id="ioAuto" title="Give the signals without an address the next free ones (from the byte set in the address map). The addresses you typed stay.">Assign free</button><button id="ioExp" title="Signal list and tag tables for TIA Portal, CODESYS and TwinCAT">Export ▾</button></div>`;
+  h += `<div class="small mut">Give each signal the address your PLC program uses (type it, or use the address map). Click an I value to force it.</div>`;
   h += `<div class="note" id="fNote" style="display:none"><b><span id="fCnt">0</span> forced signal(s).</b> Forced inputs go to the PLC; forced outputs win over the PLC program. <button id="fRel">Release all</button></div>`;
-  h += `<table><thead><tr><th>PLC name</th><th>I/Q</th><th>Value</th><th>Address</th><th>Meaning</th></tr></thead><tbody>${sigRows(sim.sig, adr)}</tbody></table>`;
+  h += `<table><thead><tr><th>Signal</th><th>I/Q</th><th>Value</th><th>Address</th></tr></thead><tbody>${sigRows(sim.sig, adr)}</tbody></table>`;
   P.innerHTML = h;
   const c = $('plcConn'); if (c) c.onclick = connectBridge;
   if (window.pbNative) wireNative();
-  $('ioCopy').onclick = () => copyText(sigCsv());
-  $('ioDl').onclick = () => saveFile(fileBase() + '_signals.csv', sigCsv());
-  $('ioTia').onclick = () => copyText(window.PBHMI.tiaPaste(scene));
-  $('ioX').onclick = async () => saveFile(fileBase() + '_TIA_PLC_tags.xlsx', await window.PBHMI.xlsx('PLC Tags', window.PBHMI.tagTable(scene)));
-  $('ioCds').onclick = () => saveFile(fileBase() + '_CODESYS_GVL_PlantIO.txt', window.PBHMI.gvl(scene, 'codesys'));
-  $('ioTc').onclick = () => saveFile(fileBase() + '_TwinCAT_GVL_PlantIO.txt', window.PBHMI.gvl(scene, 'twincat'));
+  $('ioExp').onclick = () => popMenu($('ioExp'), [
+    { head: 'Signal list' },
+    { label: 'Copy to clipboard', fn: () => copyText(sigCsv()) },
+    { label: 'Save as CSV file', fn: () => saveFile(fileBase() + '_signals.csv', sigCsv()) },
+    { head: 'Siemens TIA Portal' },
+    { label: 'Copy for the PLC tag table', title: 'Paste into a TIA PLC tag table (click the first Name cell, Ctrl+V). Only signals with an address.', fn: () => copyText(window.PBHMI.tiaPaste(scene)) },
+    { label: 'Save PLC tag table (.xlsx)', fn: async () => saveFile(fileBase() + '_TIA_PLC_tags.xlsx', await window.PBHMI.xlsx('PLC Tags', window.PBHMI.tagTable(scene))) },
+    { head: 'CODESYS and TwinCAT' },
+    { label: 'Save CODESYS GVL PlantIO', fn: () => saveFile(fileBase() + '_CODESYS_GVL_PlantIO.txt', window.PBHMI.gvl(scene, 'codesys')) },
+    { label: 'Save TwinCAT GVL PlantIO', fn: () => saveFile(fileBase() + '_TwinCAT_GVL_PlantIO.txt', window.PBHMI.gvl(scene, 'twincat')) },
+  ]);
   const au = $('ioAuto'); if (au) au.onclick = () => { pushUndo(); const n = window.PBHMI.assignFree(scene, +scene.ioFrom || 0); changed(); renderIO(); alertNote(n ? n + ' signals got a free address. Ctrl+Z takes them back.' : 'Every signal has an address already.'); };
-  const b0 = $('ioB0'); if (b0) b0.onchange = () => { const v = Math.max(0, Math.min(9999, Math.floor(+b0.value || 0))); if (v) scene.ioFrom = v; else delete scene.ioFrom; changed(); };
-  const cl = $('ioClr'); if (cl) cl.onclick = () => { if (!scene.io || !Object.keys(scene.io).length) return; pushUndo(); scene.io = {}; changed(); renderIO(); alertNote('All addresses removed. Ctrl+Z brings them back.'); };
   const mp = $('ioMap'); if (mp) mp.onclick = () => openMap();
   $('fRel').onclick = () => { sim.force = {}; liveVals(); };
   for (const inp of P.querySelectorAll('input.pname')) inp.onchange = () => {
@@ -829,9 +849,22 @@ try { Object.assign(ncfg, JSON.parse(localStorage.getItem(NKEY) || '{}')); } cat
 let nst = { on: false, busy: false, msg: 'Not connected.', info: '', key: '', want: false }, npw = '';
 /* connected last time: connect again by itself when the app starts */
 if (ncfg.auto) { nst.want = true; nst.msg = 'Connecting…'; }
+const DRVNAME = { plcsim: 'S7-PLCSIM Advanced', opcua: 'OPC UA', ads: 'TwinCAT ADS', modbus: 'Modbus TCP' };
+/* connected: one short line with the buttons used while testing; the settings open with "Settings" */
+function nativeShort() {
+  const d = ncfg.driver, where = d === 'plcsim' ? (ncfg.instance || '') + (ncfg.match === 'address' ? ', by address' : ', by PLC name') : d === 'opcua' ? ncfg.endpoint : d === 'ads' ? ncfg.ams + ':' + ncfg.port : (ncfg.mbMode === 'client' ? ncfg.mbHost || '' : 'server') + ':' + (ncfg.mbPort || 502);
+  let h = `<div class="note blue conn"><div class="connst"><span class="dot on"></span><b>Connected</b><span class="small mut">${esc(DRVNAME[d] || d)} · ${esc(where)}</span></div><div class="btns">`;
+  if (d === 'plcsim') h += `<button id="nRun">PLC Run</button><button id="nStop">PLC Stop</button>`;
+  if (d !== 'modbus') h += `<button id="nTest" title="Checks every signal in both directions, with the PLC in STOP">Test all signals</button>`;
+  h += `<button id="nDis" title="Disconnect, and stop trying to connect">Disconnect</button><button id="nSet">Settings…</button></div>`;
+  h += `<div class="small" id="nSt">${esc(nst.msg)}</div>`;
+  if (nst.info) h += `<div class="small mut">${esc(nst.info)}</div>`;
+  return h + `</div>`;
+}
 function nativePanel() {
+  if (nst.on && !nst.show) return nativeShort();
   const d = ncfg.driver, v = (x) => esc(x == null ? '' : String(x));
-  let h = `<div class="note blue conn"><b>Connection</b> (Plant Builder for Windows)<div class="row"><span>Driver</span><select id="nDrv">
+  let h = `<div class="note blue conn"><div class="connst"><span class="dot${nst.on ? ' on' : ''}"></span><b>PLC connection</b>${nst.on ? '<button id="nSet" style="margin-left:auto">Hide settings</button>' : ''}</div><div class="row"><span>Driver</span><select id="nDrv">
     <option value="plcsim" ${d === 'plcsim' ? 'selected' : ''}>S7-PLCSIM Advanced</option><option value="opcua" ${d === 'opcua' ? 'selected' : ''}>OPC UA</option><option value="ads" ${d === 'ads' ? 'selected' : ''}>TwinCAT ADS</option><option value="modbus" ${d === 'modbus' ? 'selected' : ''}>Modbus TCP</option></select></div>
     <div class="small mut">${d === 'plcsim' ? 'Writes the PLC inputs and reads the outputs of a PLCSIM Advanced instance, like Factory I/O.' : d === 'opcua' ? 'S7-1500 (also in PLCSIM Advanced), CODESYS, TwinCAT OPC UA server or any OPC UA PLC.' : d === 'modbus' ? 'Any PLC with Modbus TCP: S7 (MB_CLIENT / MB_SERVER), CODESYS, TwinCAT (TF6250), and others.' : 'TwinCAT 3 on this PC, or a remote PLC with a route.'}</div>`;
   if (d === 'plcsim') h += `<div class="row"><span>Match by</span><select id="nMatch"><option value="name" ${ncfg.match !== 'address' ? 'selected' : ''}>PLC name (tags)</option><option value="address" ${ncfg.match === 'address' ? 'selected' : ''}>Address (%I / %Q)</option></select></div>
@@ -864,7 +897,7 @@ function nativePanel() {
   }
   h += `<div class="btns"><button id="nCon" class="pri" ${nst.on ? 'disabled' : ''}>Connect</button><button id="nDis" ${nst.on || nst.want ? '' : 'disabled'} title="Disconnect, and stop trying to connect">Disconnect</button>`;
   if (d === 'plcsim') h += `<button id="nRun">PLC Run</button><button id="nStop">PLC Stop</button>`;
-  if (d !== 'modbus') h += `<button id="nTest" ${nst.on ? '' : 'disabled'} title="Checks every signal in both directions, with the PLC in STOP">Test all signals</button>`;
+  if (d !== 'modbus' && nst.on) h += `<button id="nTest" title="Checks every signal in both directions, with the PLC in STOP">Test all signals</button>`;
   h += `</div><div class="small" id="nSt">${esc(nst.msg)}</div>${nst.info ? `<div class="small mut">${esc(nst.info)}</div>` : ''}</div>`;
   return h;
 }
@@ -890,12 +923,20 @@ async function nConnect1(quiet) {
   const byAdr = ncfg.driver === 'modbus' || (ncfg.driver === 'plcsim' && ncfg.match === 'address');
   const noAdr = byAdr ? sim.sig.filter((s) => !adr[s.tag]).map((s) => s.plc) : [];
   const miss = (r.missing || []).map((t) => String(t).replace(/ \(no address\)$/, '')).filter((t) => noAdr.indexOf(t) < 0);
-  nst.info = (miss.length ? 'Not found in the PLC: ' + miss.join(', ') : '') + (noAdr.length ? (miss.length ? ' | ' : '') + 'No address (not connected): ' + noAdr.join(', ') : '');
+  const list = (head, l) => head + (l.length > 6 ? l.length + ' signals (' + l.slice(0, 4).join(', ') + ', …)' : l.join(', '));
+  nst.info = (miss.length ? list('Not found in the PLC: ', miss) : '') + (noAdr.length ? (miss.length ? ' | ' : '') + list('No address, so not connected: ', noAdr) : '');
   if (r.ok && sim.mode !== 'plc') { sim.mode = 'plc'; $('selLogic').value = 'plc'; rebuild(); }
   nShow(quiet && !r.ok);
 }
 function wireNative() {
   const g = (id) => $(id);
+  const say = (m) => { const st = g('nSt'); if (st) st.textContent = m; else alertNote(m); };
+  if (g('nSet')) g('nSet').onclick = () => { nst.show = !nst.show; renderIO(); };
+  g('nDis').onclick = async () => { nst.want = false; ncfg.auto = false; nst.show = false; saveN(); await window.pbNative.disconnect(); nst.on = false; nst.msg = 'Disconnected.'; nst.info = ''; renderIO(); };
+  if (g('nRun')) g('nRun').onclick = async () => { const r = await window.pbNative.plcsimCmd('run'); say(r.ok ? 'PLC: ' + (r.state || 'Run') : r.error); };
+  if (g('nStop')) g('nStop').onclick = async () => { const r = await window.pbNative.plcsimCmd('stop'); say(r.ok ? 'PLC: ' + (r.state || 'Stop') : r.error); };
+  if (g('nTest')) g('nTest').onclick = () => selfTest();
+  if (!g('nDrv')) return; /* connected, settings closed */
   g('nDrv').onchange = async (e) => {
     ncfg.driver = e.target.value; saveN();
     if (nst.on || nst.want) { nst.want = false; ncfg.auto = false; saveN(); try { await window.pbNative.disconnect(); } catch (x) { /* gone */ } nst.on = false; nst.msg = 'Disconnected (driver changed). Press Connect.'; nst.info = ''; }
@@ -907,7 +948,6 @@ function wireNative() {
   bind('nMbHost', 'mbHost'); bind('nMbPort', 'mbPort', true); bind('nMbUnit', 'mbUnit', true); bind('nMbWr', 'mbWr', true); bind('nMbRd', 'mbRd', true);
   const rebind = (id, k) => { const n = g(id); if (n) n.onchange = () => { ncfg[k] = n.value; saveN(); renderIO(); }; };
   rebind('nMbMode', 'mbMode'); rebind('nMbLay', 'mbLayout'); rebind('nMbFc', 'mbFc'); rebind('nMbBo', 'mbOrder');
-  if (g('nTest')) g('nTest').onclick = () => selfTest();
   if (g('nMbMap')) g('nMbMap').onclick = () => saveFile(fileBase() + '_Modbus_map.csv', mbCsv());
   if (g('nSec')) g('nSec').onchange = (e) => { ncfg.security = e.target.value; saveN(); };
   if (g('nUser')) g('nUser').onchange = (e) => { ncfg.user = e.target.value.trim(); saveN(); renderIO(); };
@@ -921,9 +961,6 @@ function wireNative() {
     nst.msg = r.instances.length + ' instance(s) found.'; g('nSt').textContent = nst.msg;
   };
   g('nCon').onclick = () => { nst.want = true; ncfg.auto = true; saveN(); return nConnect(); };
-  g('nDis').onclick = async () => { nst.want = false; ncfg.auto = false; saveN(); await window.pbNative.disconnect(); nst.on = false; nst.msg = 'Disconnected.'; nst.info = ''; renderIO(); };
-  if (g('nRun')) g('nRun').onclick = async () => { const r = await window.pbNative.plcsimCmd('run'); g('nSt').textContent = r.ok ? 'PLC: ' + (r.state || 'Run') : r.error; };
-  if (g('nStop')) g('nStop').onclick = async () => { const r = await window.pbNative.plcsimCmd('stop'); g('nSt').textContent = r.ok ? 'PLC: ' + (r.state || 'Stop') : r.error; };
 }
 /* the link looks after itself: after a lost PLC, a stopped instance or a new download it reconnects every 3 s
    until it works again, until you press Disconnect */
@@ -1243,21 +1280,23 @@ function renderAI(full) {
   const an = AI.analogSignals(scene), el = AI.electrical(scene);
   const opt = (l, v) => l.map((t) => `<option${t === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
   const tu = AIS.tune || {};
-  let h = `<p class="small mut" style="margin-top:0">These agents run on this PC, without internet. They watch the plant while it runs, with the built-in logic or with your PLC.</p>`;
-  h += `<div class="aisec"><h4>Troubleshooting</h4><div id="aiDiag"></div></div>`;
-  h += `<div class="aisec"><h4>Maintenance (motors)</h4><div id="aiMon"></div><p class="small mut">It learns each motor's normal current, temperature and vibration for each speed, then warns on unusual values or a rising trend and estimates the minutes left. To send this to your PLC, add an <i>AI agent</i> (Drives and motion) and pick the motor. <button id="aiRelearn">Learn again</button></p></div>`;
-  h += `<div class="aisec"><h4>Device agents</h4><div id="aiDev"></div></div>`;
-  h += `<div class="aisec"><h4>PID tuning</h4>${an.act.length && an.meas.length ? `<div class="row"><label class="small">Output <select id="aiAct">${opt(an.act, tu.act || an.act[0])}</select></label> <label class="small">Measurement <select id="aiMeas">${opt(an.meas, tu.meas || an.meas[0])}</select></label></div>
-    <p class="small mut">Step test from 40 % to 60 % on a copy of the plant (outputs that are on now stay on), then a model, PI settings and a check of the closed loop. The running plant is not touched.</p><button id="aiTune">Run step test</button><div id="aiTuneR">${tu.html || ''}</div>` : '<p class="small mut">This plant has no analog output and input pair.</p>'}</div>`;
-  h += `<div class="aisec"><h4>PLC test</h4><p class="small mut">Presses Start, Stop and the emergency stop, faults each running drive and produces for 60 s, then checks what the program did. Use it with Logic: PLC to test your own program. It takes about 2 minutes of plant time.</p><button id="aiTest">${AIS.testRun && !AIS.testRun.done ? 'Running…' : 'Run tests'}</button> ${AIS.tests ? '<button id="aiTestSave">Save report</button>' : ''}<div id="aiTestR">${AIS.tests ? `<pre>${esc(AI.report(AIS.tests, sim))}</pre>` : ''}</div></div>`;
-  h += `<div class="aisec"><h4>Electrical (estimates)</h4>${el.rows.length ? `<table><tr><th>Motor</th><th>kW</th><th>Protection</th><th>Fuse</th><th>Cable</th></tr>${el.rows.map((r) => `<tr><td>${esc(r.label)}<br><span class="mut">${r.In} A, ${esc(r.start)}</span></td><td>${r.P}</td><td>${esc(r.protect)}</td><td>${esc(r.fuse)}</td><td>${esc(r.cable)}</td></tr>`).join('')}</table>` : '<p class="small mut">No motor with drive in this plant.</p>'}
-    <p class="small">I/O: ${el.io.DI} DI, ${el.io.DQ} DQ, ${el.io.AI} AI, ${el.io.AQ} AQ${el.io.DInt ? `, ${el.io.DInt} counters (DInt)` : ''} → about ${el.mods.DI} × DI 16, ${el.mods.DQ} × DQ 16, ${el.mods.AI} × AI 8, ${el.mods.AQ} × AQ 4 modules.</p><p class="small mut">${esc(el.note)}</p></div>`;
-  h += `<div class="aisec"><h4>Cloud assistant (optional)</h4>${window.pbNative ? `<p class="small mut">Ask questions about the running plant in your own words. It uses Claude with <b>your</b> API key and the agents above as tools. Only then the plant state goes over the internet; without a key nothing leaves this PC.</p>
+  AIS.open = AIS.open || { diag: 1, mon: 1, dev: 1 };
+  let h = `<p class="small mut" style="margin-top:0">Offline helpers that watch the plant while it runs (built-in logic or your PLC). Click a title to open it.</p>`;
+  h += `<details class="aisec" data-sec="diag"${AIS.open['diag'] ? ' open' : ''}><summary>Troubleshooting</summary><div id="aiDiag"></div></details>`;
+  h += `<details class="aisec" data-sec="mon"${AIS.open['mon'] ? ' open' : ''}><summary>Maintenance (motors)</summary><div id="aiMon"></div><p class="small mut">It learns each motor's normal current, temperature and vibration for each speed, then warns on unusual values or a rising trend and estimates the minutes left. To send this to your PLC, add an <i>AI agent</i> (Drives and motion) and pick the motor. <button id="aiRelearn">Learn again</button></p></details>`;
+  h += `<details class="aisec" data-sec="dev"${AIS.open['dev'] ? ' open' : ''}><summary>Device agents</summary><div id="aiDev"></div></details>`;
+  h += `<details class="aisec" data-sec="pid"${AIS.open['pid'] ? ' open' : ''}><summary>PID tuning</summary>${an.act.length && an.meas.length ? `<div class="row"><label class="small">Output <select id="aiAct">${opt(an.act, tu.act || an.act[0])}</select></label> <label class="small">Measurement <select id="aiMeas">${opt(an.meas, tu.meas || an.meas[0])}</select></label></div>
+    <p class="small mut">Step test from 40 % to 60 % on a copy of the plant (outputs that are on now stay on), then a model, PI settings and a check of the closed loop. The running plant is not touched.</p><button id="aiTune">Run step test</button><div id="aiTuneR">${tu.html || ''}</div>` : '<p class="small mut">This plant has no analog output and input pair.</p>'}</details>`;
+  h += `<details class="aisec" data-sec="test"${AIS.open['test'] ? ' open' : ''}><summary>PLC test</summary><p class="small mut">Presses Start, Stop and the emergency stop, faults each running drive and produces for 60 s, then checks what the program did. Use it with Logic: PLC to test your own program. It takes about 2 minutes of plant time.</p><button id="aiTest">${AIS.testRun && !AIS.testRun.done ? 'Running…' : 'Run tests'}</button> ${AIS.tests ? '<button id="aiTestSave">Save report</button>' : ''}<div id="aiTestR">${AIS.tests ? `<pre>${esc(AI.report(AIS.tests, sim))}</pre>` : ''}</div></details>`;
+  h += `<details class="aisec" data-sec="el"${AIS.open['el'] ? ' open' : ''}><summary>Electrical (estimates)</summary>${el.rows.length ? `<table><tr><th>Motor</th><th>kW</th><th>Protection</th><th>Fuse</th><th>Cable</th></tr>${el.rows.map((r) => `<tr><td>${esc(r.label)}<br><span class="mut">${r.In} A, ${esc(r.start)}</span></td><td>${r.P}</td><td>${esc(r.protect)}</td><td>${esc(r.fuse)}</td><td>${esc(r.cable)}</td></tr>`).join('')}</table>` : '<p class="small mut">No motor with drive in this plant.</p>'}
+    <p class="small">I/O: ${el.io.DI} DI, ${el.io.DQ} DQ, ${el.io.AI} AI, ${el.io.AQ} AQ${el.io.DInt ? `, ${el.io.DInt} counters (DInt)` : ''} → about ${el.mods.DI} × DI 16, ${el.mods.DQ} × DQ 16, ${el.mods.AI} × AI 8, ${el.mods.AQ} × AQ 4 modules.</p><p class="small mut">${esc(el.note)}</p></details>`;
+  h += `<details class="aisec" data-sec="cloud"${AIS.open['cloud'] ? ' open' : ''}><summary>Cloud assistant (optional)</summary>${window.pbNative ? `<p class="small mut">Ask questions about the running plant in your own words. It uses Claude with <b>your</b> API key and the agents above as tools. Only then the plant state goes over the internet; without a key nothing leaves this PC.</p>
     <div class="row"><input id="aiKey" type="password" placeholder="${AIS.key ? 'key saved' : 'API key (sk-ant-…)'}" style="flex:1"> <button id="aiKeySave">Save key</button> ${AIS.key ? '<button id="aiKeyDel">Remove</button>' : ''}</div>
     <div class="row"><label class="small">Model <input id="aiModel" value="${esc(AIS.model)}" style="width:150px"></label></div>
     <div id="aiChat">${AIS.chat.filter((m) => m.show).map((m) => `<div class="aif ${m.role === 'user' ? '' : 'ok'}">${esc(m.show)}</div>`).join('')}</div>
-    <div class="row"><input id="aiQ" placeholder="Why does the line stop? How do I tune the level loop?" style="flex:1"> <button id="aiAsk"${AIS.busy ? ' disabled' : ''}>${AIS.busy ? '…' : 'Ask'}</button></div>` : '<p class="small mut">In the Windows app.</p>'}</div>`;
+    <div class="row"><input id="aiQ" placeholder="Why does the line stop? How do I tune the level loop?" style="flex:1"> <button id="aiAsk"${AIS.busy ? ' disabled' : ''}>${AIS.busy ? '…' : 'Ask'}</button></div>` : '<p class="small mut">In the Windows app.</p>'}</details>`;
   box.innerHTML = h;
+  for (const d of box.querySelectorAll('details[data-sec]')) d.ontoggle = () => { AIS.open[d.dataset.sec] = d.open ? 1 : 0; };
   aiLive();
   const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
   on('aiRelearn', () => { AI.relearn(sim); renderAI(true); });
@@ -1351,7 +1390,7 @@ try { const s = localStorage.getItem(KEY); if (s) start = JSON.parse(s); } catch
 const pre = window.pbNative && ncfg.auto ? 0 : 14; /* connecting to the PLC at start-up: no demo run first */
 try { loadScene(start || clone(presets.bottling), pre); } catch (e) { loadScene(clone(presets.bottling), pre); }
 setMode('run');
-/* Tools > Build HMI screen in TIA Portal: ask the open TIA project for its screen size, then build */
+/* HMI > Siemens TIA Portal > Build screen (Unified): ask the open TIA project for its screen size, then build */
 if (window.pbNative && window.pbNative.onMenu) {
   let tiaRun = false;
   window.pbNative.onMenu(async (what) => {
