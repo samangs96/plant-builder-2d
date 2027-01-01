@@ -6,12 +6,19 @@ let n = 0; const ok = (c, t) => { assert.ok(c, t); n++; };
 const TOOLS = [{ name: 'plant_state', description: 'state', input_schema: { type: 'object', properties: {} } }];
 (async () => {
   /* addresses */
-  for (const id of Object.keys(AP.PROVIDERS)) if (id !== 'custom') ok(AP.endpoint(id).url === AP.PROVIDERS[id].base, id);
+  for (const id of Object.keys(AP.PROVIDERS)) if (AP.PROVIDERS[id].base) ok(AP.endpoint(id).url === AP.PROVIDERS[id].base, id);
   for (const b of ['http://example.com/v1', 'ftp://x/v1', '', 'https://u:p@x.com/v1', 'https://x.com/v1?key=1', 'http://127.0.0.1.evil.com/v1', 'http://10.evil.com/v1']) { let e = 0; try { AP.endpoint('custom', b); } catch (x) { e = 1; } ok(e, 'refused: ' + b); }
   ok(AP.endpoint('custom', 'http://192.168.0.5:8000/v1/').url === 'http://192.168.0.5:8000/v1', 'own network');
   ok(AP.endpoint('custom', 'https://a.example/v1/chat/completions').url === 'https://a.example/v1', 'full address');
   ok(AP.endpoint('gemini', 'https://evil.example').url.includes('googleapis'), 'base only for custom');
   for (const id of ['constructor', '__proto__', 'nope']) { let e = 0; try { AP.endpoint(id); } catch (x) { e = 1; } ok(e, id); }
+  const no = (id, b) => { try { AP.endpoint(id, b); return false; } catch (x) { return true; } };
+  ok(AP.endpoint('azure', 'https://r1.openai.azure.com/openai/deployments/d/chat/completions?api-version=1').url === 'https://r1.openai.azure.com/openai/v1' && AP.endpoint('azure', 'https://r1.services.ai.azure.com/api/projects/p').url === 'https://r1.services.ai.azure.com/openai/v1', 'azure address');
+  ok(AP.endpoint('bedrock', 'https://bedrock-mantle.eu-central-1.api.aws').url === 'https://bedrock-mantle.eu-central-1.api.aws/v1' && AP.endpoint('bedrock', 'https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1').url === 'https://bedrock-runtime.eu-west-1.amazonaws.com/v1', 'bedrock address');
+  for (const b of ['', 'http://r1.openai.azure.com', 'https://r1.openai.azure.com.evil.com', 'https://evil.com/r1.openai.azure.com', 'https://u:p@r1.openai.azure.com']) ok(no('azure', b), 'azure refused: ' + b);
+  for (const b of ['https://s3.eu-west-1.amazonaws.com', 'https://bedrock-runtime.x.evil.amazonaws.com.evil.com']) ok(no('bedrock', b), 'bedrock refused: ' + b);
+  const az = AP.chatRequest(AP.endpoint('azure', 'https://r1.openai.azure.com'), 'K', { model: 'dep', messages: [] }); ok(az.headers['api-key'] === 'K' && !az.headers.authorization && az.body.max_completion_tokens, 'azure form');
+  ok(AP.endpoint('azure', 'https://r1.openai.azure.com').slot !== AP.endpoint('azure', 'https://r2.openai.azure.com').slot, 'azure key belongs to one resource');
   const an = AP.chatRequest(AP.endpoint('anthropic'), 'K', { model: 'm', system: 's', messages: [{ role: 'user', content: 'q' }], tools: TOOLS });
   ok(an.url === 'https://api.anthropic.com/v1/messages' && an.headers['x-api-key'] === 'K' && !an.headers.authorization && an.body.tools[0].input_schema, 'anthropic form');
   ok(AP.chatRequest(AP.endpoint('openai'), 'K', { model: 'm', messages: [] }).body.max_completion_tokens && AP.chatRequest(AP.endpoint('kimi'), 'K', { model: 'm', messages: [] }).body.max_tokens, 'token limit name');
@@ -34,7 +41,7 @@ const TOOLS = [{ name: 'plant_state', description: 'state', input_schema: { type
   }); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${srv.address().port}/v1`;
   const key = (q) => H['pb:ai-key'](null, q), chat = (q) => H['pb:ai-chat'](null, q), mods = (q) => H['pb:ai-models'](null, q);
-  ok(key({ provider: 'anthropic' }).has && key().list.length === 9, 'key of the first beta still works');
+  ok(key({ provider: 'anthropic' }).has && key().list.length === 13, 'key of the first beta still works');
   ok(!key({ provider: 'gemini' }).has && key({ provider: 'gemini', set: 'G-KEY' }).has && !key({ provider: 'kimi' }).has, 'one key for each service');
   ok(!fs.readFileSync(path.join(dir, 'ai-keys.json'), 'utf8').includes(Buffer.from('G-KEY').toString('base64').slice(0, 5)), 'not in clear text');
   ok(!JSON.stringify(key({ provider: 'gemini' })).includes('G-KEY'), 'page never sees the key');

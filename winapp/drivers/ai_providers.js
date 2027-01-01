@@ -2,6 +2,7 @@
    The app works with messages in the form of Anthropic (text, tool_use, tool_result). Every other service here speaks
    "OpenAI chat completions", so this file translates in both directions. Nothing in here runs without a question. */
 'use strict';
+/* g: group in the list. host + path: the user types the address of the own resource, only this kind of host is taken. */
 const PROVIDERS = {
   anthropic: { name: 'Anthropic (Claude)', base: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-6' },
   openai: { name: 'OpenAI (GPT)', base: 'https://api.openai.com/v1', model: '', limit: 'max_completion_tokens' },
@@ -9,15 +10,24 @@ const PROVIDERS = {
   deepseek: { name: 'DeepSeek', base: 'https://api.deepseek.com', model: 'deepseek-flash' },
   kimi: { name: 'Moonshot (Kimi)', base: 'https://api.moonshot.ai/v1', model: 'kimi-k3' },
   openrouter: { name: 'OpenRouter (many models)', base: 'https://openrouter.ai/api/v1', model: '' },
-  ollama: { name: 'Ollama on this PC', base: 'http://127.0.0.1:11434/v1', model: '', local: true },
-  lmstudio: { name: 'LM Studio on this PC', base: 'http://127.0.0.1:1234/v1', model: '', local: true },
-  custom: { name: 'Other (OpenAI compatible)', base: '', model: '', optKey: true },
+  azure: { g: 'ind', name: 'Microsoft Azure (OpenAI, Foundry)', host: /^[a-z0-9-]+\.(openai|services\.ai|cognitiveservices)\.azure\.com$/, path: '/openai/v1', ph: 'https://my-resource.openai.azure.com', model: '', limit: 'max_completion_tokens', auth: 'api-key', hint: 'Model is the name of your deployment.' },
+  mistral: { g: 'ind', name: 'Mistral (servers in the EU)', base: 'https://api.eu.mistral.ai/v1', model: 'mistral-medium-latest' },
+  bedrock: { g: 'ind', name: 'Amazon Bedrock', host: /^bedrock-(mantle\.[a-z0-9-]+\.api\.aws|runtime\.[a-z0-9-]+\.amazonaws\.com)$/, path: '/v1', ph: 'https://bedrock-mantle.eu-central-1.api.aws', model: '', hint: 'The key is an Amazon Bedrock API key.' },
+  nvidia: { g: 'ind', name: 'NVIDIA NIM', base: 'https://integrate.api.nvidia.com/v1', model: '' },
+  custom: { g: 'ind', name: 'Company server or other (OpenAI compatible)', base: '', ph: 'https://ai.my-company.com/v1', model: '', optKey: true },
+  ollama: { g: 'pc', name: 'Ollama on this PC', base: 'http://127.0.0.1:11434/v1', model: '', local: true },
+  lmstudio: { g: 'pc', name: 'LM Studio on this PC', base: 'http://127.0.0.1:1234/v1', model: '', local: true },
 };
 /* a key never goes over the network unencrypted: http only on this PC or in the own network */
 const PRIVATE = /^(localhost|127(\.\d+){3}|\[::1\]|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/;
 function endpoint(id, base) {
   const p = Object.prototype.hasOwnProperty.call(PROVIDERS, id) ? PROVIDERS[id] : null; if (!p) throw new Error('unknown AI service');
-  let u; try { u = new URL(id === 'custom' ? String(base || '').trim() : p.base); } catch (e) { throw new Error('Type the address of the service, for example https://api.example.com/v1'); }
+  const own = id === 'custom' || !!p.host;
+  let u; try { u = new URL(own ? String(base || '').trim() : p.base); } catch (e) { throw new Error('Type the address of the service, for example ' + (p.ph || p.base)); }
+  if (p.host) { /* only the computer name counts: a longer address copied from the portal is fine too */
+    if (u.protocol !== 'https:' || u.username || u.password || u.port || !p.host.test(u.hostname)) throw new Error('This is not an address of ' + p.name + '. It looks like ' + p.ph);
+    return { p, id, url: u.origin + p.path, slot: id + ' ' + u.origin };
+  }
   if (u.username || u.password || u.search || u.hash) throw new Error('The address must not hold a user, a key or a question mark.');
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && PRIVATE.test(u.hostname))) throw new Error('Only https addresses, or http on this PC and in your own network.');
   return { p, id, url: u.origin + u.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, ''), slot: id === 'custom' ? 'custom ' + u.origin : id };
@@ -55,7 +65,7 @@ function chatRequest(ep, key, req) {
   if (ep.id === 'anthropic') return { url: ep.url + '/messages', headers: heads(ep, key), body: { model: req.model, max_tokens: req.max_tokens || 1500, system: req.system || '', messages: req.messages || [], tools: req.tools || [] } };
   return { url: ep.url + '/chat/completions', headers: heads(ep, key), body: toOpenAI(req, ep.p) };
 }
-function heads(ep, key) { if (ep.id === 'anthropic') return { 'x-api-key': key, 'anthropic-version': '2023-06-01' }; return key ? { authorization: 'Bearer ' + key } : {}; }
+function heads(ep, key) { if (ep.id === 'anthropic') return { 'x-api-key': key, 'anthropic-version': '2023-06-01' }; if (ep.p.auth && key) return { [ep.p.auth]: key }; return key ? { authorization: 'Bearer ' + key } : {}; }
 const answer = (ep, j) => (ep.id === 'anthropic' ? j : fromOpenAI(j));
 /* names of the models that can chat */
 function modelNames(j) {
@@ -80,5 +90,5 @@ function send(method, url, headers, body, ms) {
 }
 async function chat(ep, key, req) { const q = chatRequest(ep, key, req); return answer(ep, await send('POST', q.url, q.headers, q.body)); }
 async function models(ep, key) { return modelNames(await send('GET', ep.url + '/models' + (ep.id === 'anthropic' ? '?limit=100' : ''), heads(ep, key), null, 20000)); }
-const list = () => Object.keys(PROVIDERS).map((id) => { const p = PROVIDERS[id]; return { id, name: p.name, model: p.model, local: !!p.local, optKey: !!(p.local || p.optKey) }; });
+const list = () => Object.keys(PROVIDERS).map((id) => { const p = PROVIDERS[id]; return { id, g: p.g || '', name: p.name, model: p.model, local: !!p.local, optKey: !!(p.local || p.optKey), addr: p.ph || '', hint: p.hint || '' }; });
 module.exports = { PROVIDERS, list, endpoint, toOpenAI, fromOpenAI, chatRequest, modelNames, errorText, chat, models };

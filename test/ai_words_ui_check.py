@@ -6,11 +6,12 @@ fails = []
 def check(c, m):
     print(('ok   ' if c else 'FAIL ') + m)
     if not c: fails.append(m)
-lst = [dict(id='anthropic', name='Anthropic (Claude)', model='c-1'), dict(id='gemini', name='Google (Gemini)', model='g-1'), dict(id='ollama', name='Ollama on this PC', model='', local=True, optKey=True), dict(id='custom', name='Other (OpenAI compatible)', model='', optKey=True)]
+lst = [dict(id='anthropic', name='Anthropic (Claude)', model='c-1'), dict(id='gemini', name='Google (Gemini)', model='g-1'), dict(id='ollama', name='Ollama on this PC', model='', g='pc', local=True, optKey=True), dict(id='custom', name='Other (OpenAI compatible)', model='', optKey=True, addr='https://ai.my-company.com/v1', g='ind')]
 fake = """(() => { const keys = {}, log = []; window.__log = log; window.__keys = keys;
   const base = { aiKey: async (q) => { const s = q.provider + (q.provider === 'custom' ? q.base : ''); if (q.set !== undefined) keys[s] = q.set; return { has: !!keys[s], list: %s }; },
     aiModels: async (q) => (keys[q.provider] || q.provider === 'ollama' ? { ok: true, models: ['m-1', 'm-2'] } : { ok: false, error: 'bad <b>key</b>' }),
     aiChat: async (q) => { log.push(JSON.parse(JSON.stringify(q))); const l = q.messages[q.messages.length - 1];
+      if (typeof l.content === 'string' && /alarm list/.test(l.content)) return { ok: true, msg: { content: [{ type: 'tool_use', id: 'f1', name: 'project_file', input: { find: 'E17' } }] } };
       return typeof l.content === 'string' ? { ok: true, msg: { content: [{ type: 'tool_use', id: 'c1', name: 'plant_state', input: {} }, { type: 'raw', message: { k: 1 } }] } } : { ok: true, msg: { content: [{ type: 'text', text: 'Answer <i>1</i>' }] } }; } };
   window.pbNative = new Proxy(base, { get: (t, k) => k in t ? t[k] : (typeof k === 'string' && /^on/.test(k) ? () => {} : async () => ({})) }); })()""" % json.dumps(lst)
 with sync_playwright() as p:
@@ -43,8 +44,28 @@ with sync_playwright() as p:
     check('https://x.example/v1' in sec() and 'bad <b>key</b>' in sec(), 'own address, error shown as text')
     over = pg.evaluate("() => { const s = document.querySelector('[data-sec=cloud]'), r = s.getBoundingClientRect(); return [...s.querySelectorAll('input,select,button')].filter(e => e.getBoundingClientRect().right > r.right + 1).map(e => e.id) }")
     check(not over, 'everything fits the panel: %s' % over)
-    pg.locator('[data-sec=cloud]').screenshot(path='/tmp/ai_custom.png')
     pg.select_option('#aiProv', 'gemini'); W(); start(); check(pg.input_value('#aiProv') == 'gemini' and pg.input_value('#aiModel') == 'm-2', 'choice kept after a restart')
-    pg.locator('[data-sec=cloud]').screenshot(path='/tmp/ai_gem.png')
+    # an agent of this project: template, notes, file, question, correction, save and open, undo, other plant
+    sc = lambda: pg.evaluate('() => window.PBAPP.scene().agents || []')
+    check(pg.locator('#aiAgEdit').count() == 0 and sc() == [], 'no agent at first')
+    pg.click('#aiAgNew'); pg.select_option('#agTpl', 'fault'); check(pg.input_value('#agName') == 'Troubleshooter' and 'why the plant stops' in pg.input_value('#agJob'), 'template fills name and job')
+    pg.fill('#agName', 'Filler <b>expert</b>'); pg.fill('#agKnow', 'LT1 normal 40 to 70 %')
+    pg.set_input_files('#agFile', [dict(name='alarms.csv', mimeType='text/csv', buffer=('No;Text\n' + 'x;y\n' * 30 + 'E17;Filler valve stuck').encode()), dict(name='u16.txt', mimeType='text/plain', buffer=b'\xff\xfe' + 'hello äö'.encode('utf-16-le')), dict(name='manual.pdf', mimeType='application/pdf', buffer=b'%PDF-1.7 x')]); W()
+    check('alarms.csv' in pg.inner_text('#agB') and 'u16.txt' in pg.inner_text('#agB') and 'not a text file' in pg.inner_text('#agMsg') and pg.input_value('#agKnow') == 'LT1 normal 40 to 70 %', 'text files taken, PDF refused, fields kept')
+    pg.click('#agOk'); W(); a = sc()
+    check(len(a) == 1 and a[0]['files'][1]['text'] == 'hello äö' and pg.input_value('#aiAg') == a[0]['id'] and pg.locator('[data-sec=cloud] b b').count() == 0, 'agent saved in the plant and chosen')
+    pg.fill('#aiKey', 'K2'); pg.click('#aiKeySave'); W();     pg.evaluate('() => { window.__log.length = 0 }'); pg.fill('#aiQ', 'What is E17 in the alarm list?'); pg.click('#aiAsk'); pg.wait_for_timeout(600); log = pg.evaluate('() => window.__log')
+    sy = log[0]['system']; check('LT1 normal 40 to 70 %' in sy and 'alarms.csv' in sy and 'Filler valve stuck' not in sy and any(t['name'] == 'project_file' for t in log[0]['tools']), 'job, notes and file names go with the question, not the whole file')
+    check('Filler valve stuck' in json.dumps(log[-1]['messages']), 'the agent found the line in the file')
+    pg.locator('[data-aiteach]').last.click(); pg.fill('#teA', 'E17 means no air pressure. Check PS1 first.'); pg.click('#teOk'); W()
+    pg.evaluate('() => { window.__log.length = 0 }'); pg.fill('#aiQ', 'And now?'); pg.click('#aiAsk'); pg.wait_for_timeout(600)
+    check('Check PS1 first' in pg.evaluate('() => window.__log[0].system') and '1 corrected answer' in sec(), 'the correction is used in the next question')
+    over = pg.evaluate("() => { const s = document.querySelector('[data-sec=cloud]'), r = s.getBoundingClientRect(); return [...s.querySelectorAll('input,select,button')].filter(e => e.getBoundingClientRect().right > r.right + 1).map(e => e.id) }"); check(not over, 'agent row fits: %s' % over)
+    js = pg.evaluate('() => JSON.stringify(window.PBAPP.scene())')
+    pg.click('#aiAgEdit'); check('no air pressure' in pg.inner_text('#agB'), 'corrected answers are listed'); pg.click('#agDel'); W(); check(sc() == [], 'deleted')
+    pg.evaluate('() => document.activeElement.blur()'); pg.keyboard.press('Control+z'); W(); check(len(sc()) == 1, 'undo brings it back')
+    pg.select_option('#selPreset', 'tank'  if pg.locator('#selPreset option[value=tank]').count() else 'empty'); pg.wait_for_timeout(500); check(sc() == [] and pg.input_value('#aiAg') == '' and 'Answer' not in sec(), 'another plant: its own agents, new conversation')
+    pg.set_input_files('#fileOpen', dict(name='p.plant.json', mimeType='application/json', buffer=js.encode())); pg.wait_for_timeout(600); a = sc()
+    check(len(a) == 1 and len(a[0]['files']) == 2 and a[0]['taught'][0]['a'].startswith('E17 means') and pg.input_value('#aiAg') == a[0]['id'], 'opened again from the plant file with all it knows')
     check(not errs, 'no page errors: %s' % errs); b.close()
 print('FAILED: %d' % len(fails) if fails else 'ALL OK'); raise SystemExit(1 if fails else 0)

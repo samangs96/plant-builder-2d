@@ -1127,7 +1127,7 @@ function cwcFiles(P, guid, ver) {
   const defs = {}; for (const k in props) defs[k] = props[k].default;
   const b = P.wb, vb = `${f(b.x)} ${f(b.y)} ${f(b.w)} ${f(b.h)}`;
   const mod = (id) => { const n = document.getElementById(id); return n ? n.textContent : ''; };
-  const sceneJson = JSON.stringify(sc).replace(/</g, '\\u003c');
+  const sceneJson = JSON.stringify(PB.AGENTS ? PB.AGENTS.without(sc) : sc).replace(/</g, '\\u003c');
   const main = `
 (function () {
   'use strict';
@@ -1262,7 +1262,7 @@ async function buildZip(app, opt, progress) {
     t.file('README.txt', readmeIo(scene));
     parts.push('PLC/                  PlantIO data block, tag tables, OPC UA mapping for the bridge, signal list' + (opt.ex ? ', example program' : ''));
   }
-  top.file('scene.plant.json', JSON.stringify(scene, null, 1));
+  top.file('scene.plant.json', JSON.stringify(PB.AGENTS ? PB.AGENTS.without(scene) : scene, null, 1));
   top.file('README.txt', readmeTop(P, parts));
   await renameInZip(z, scene);
   const blob = await z.generateAsync({ type: 'blob', compression: 'DEFLATE' });
