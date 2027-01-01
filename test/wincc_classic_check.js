@@ -34,6 +34,11 @@ ok(/@@CONN@@/.test(r.tags), 'connection left to tia.ps1');
 ok(!/<Graphic TargetID/.test(r.screen), 'a graphic view links its picture as Picture');
 ok(!/<FormatPattern>[^<]*\.[^<]*<\/FormatPattern>/.test(r.screen), 'no decimal point on integer tags');
 ok(!/<EdgeStyle>None/.test(r.screen), 'EdgeStyle has a valid value');
+/* every object inside the screen (TIA warns "position or size of the object is invalid") */
+for (const m of r.screen.matchAll(/<Height>(\d+)<\/Height><Left>(-?\d+)<\/Left>(?:<[^>]+>[^<]*<\/[^>]+>)*?<Top>(-?\d+)<\/Top>(?:<[^>]+>[^<]*<\/[^>]+>)*?<Width>(\d+)<\/Width>/g)) {
+  const [h, l, t, w] = [+m[1], +m[2], +m[3], +m[4]];
+  if (l < 0 || t < 0 || l + w > spec.screen.w || t + h > spec.screen.h) { ok(false, `object outside the screen: left ${l} top ${t} width ${w} height ${h}`); break; }
+}
 /* every tag a screen object uses is in the table */
 const tags = new Set([...r.tags.matchAll(/<Hmi\.Tag\.Tag [^>]*><AttributeList>.*?<Name>([^<]+)<\/Name>/g)].map((m) => m[1]));
 const used = new Set([...r.screen.matchAll(/<(?:Tag|Value) TargetID="@OpenLink"><Name>([^<]+)<\/Name>/g)].map((m) => m[1].replace(/&amp;/g, '&')));
