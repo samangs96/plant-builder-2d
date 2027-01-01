@@ -60,7 +60,7 @@ and test your program against a moving plant instead of a tag table.
   second tag at the same address. A new PLC tag is made only at a free address; a signal without an
   address gets an internal HMI tag.
 - **Offline.** Everything runs on your PC: no internet, no account, no cloud service (only the
-  optional AI assistant uses an online service, if you save your own key). Plant Builder
+  optional AI assistant uses an online service, if you set it up). Plant Builder
   never installs or updates TIA Portal, TwinCAT, CODESYS or any other software.
 - **Photo to HMI graphic:** turn a photo of a pump or a machine into a clean SVG/PNG symbol for
   WinCC, CODESYS or TwinCAT.

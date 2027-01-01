@@ -226,4 +226,4 @@ starter program lights the yellow tower lamp on Warn and the red one on Alarm, a
 
 **AI tab** (offline): troubleshooting, maintenance warnings with the minutes left, PID tuning by a step
 test on a copy of the plant, a PLC test with a report, and electrical estimates. The *AI maintenance agent*
-element sends Health, Warn, Alarm and RUL to your PLC. An AI assistant that answers in words is optional: with your own key (Claude, GPT, Gemini, DeepSeek, Kimi, OpenRouter, Azure, Mistral EU, Amazon Bedrock, NVIDIA, or a company server), or with a model on your PC (Ollama, LM Studio). You can make *project agents* for it: a job, notes, project files and corrected answers, saved in the plant file.
+element sends Health, Warn, Alarm and RUL to your PLC. An AI assistant that answers in words is optional: with your ChatGPT plan (sign in, no key), with your own key (Claude, GPT, Gemini, the Antigravity agent of Google, DeepSeek, Kimi, OpenRouter, Azure, Mistral EU, Amazon Bedrock, NVIDIA, or a company server), or with a model on your PC (Ollama, LM Studio). You can make *project agents* for it: a job, notes, project files and corrected answers, saved in the plant file.

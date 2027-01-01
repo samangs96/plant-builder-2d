@@ -6,9 +6,10 @@ fails = []
 def check(c, m):
     print(('ok   ' if c else 'FAIL ') + m)
     if not c: fails.append(m)
-lst = [dict(id='anthropic', name='Anthropic (Claude)', model='c-1'), dict(id='gemini', name='Google (Gemini)', model='g-1'), dict(id='ollama', name='Ollama on this PC', model='', g='pc', local=True, optKey=True), dict(id='custom', name='Other (OpenAI compatible)', model='', optKey=True, addr='https://ai.my-company.com/v1', g='ind')]
+lst = [dict(id='anthropic', name='Anthropic (Claude)', model='c-1'), dict(id='gemini', name='Google (Gemini)', model='g-1'), dict(id='chatgpt', name='ChatGPT plan (sign in, no key)', model='gpt-1', login=True), dict(id='ollama', name='Ollama on this PC', model='', g='pc', local=True, optKey=True), dict(id='custom', name='Other (OpenAI compatible)', model='', optKey=True, addr='https://ai.my-company.com/v1', g='ind')]
 fake = """(() => { const keys = {}, log = []; window.__log = log; window.__keys = keys;
-  const base = { aiKey: async (q) => { const s = q.provider + (q.provider === 'custom' ? q.base : ''); if (q.set !== undefined) keys[s] = q.set; return { has: !!keys[s], list: %s }; },
+  const base = { aiKey: async (q) => { const s = q.provider + (q.provider === 'custom' ? q.base : ''); if (q.set !== undefined) keys[s] = q.set; return { has: !!keys[s], who: q.provider === 'chatgpt' && keys[s] ? 'a<b>@c.de' : '', list: %s }; },
+    aiLogin: async () => { window.__login = (window.__login || 0) + 1; const k = window.__login; await new Promise((r) => setTimeout(r, k === 1 ? 900 : 150)); if (k === 2) return { ok: false, error: 'Sign-in was cancelled.' }; keys.chatgpt = 'x'; return { ok: true }; }, aiLogout: async () => { keys.chatgpt = ''; return { ok: true }; },
     aiModels: async (q) => (keys[q.provider] || q.provider === 'ollama' ? { ok: true, models: ['m-1', 'm-2'] } : { ok: false, error: 'bad <b>key</b>' }),
     aiChat: async (q) => { log.push(JSON.parse(JSON.stringify(q))); const l = q.messages[q.messages.length - 1];
       if (typeof l.content === 'string' && /alarm list/.test(l.content)) return { ok: true, msg: { content: [{ type: 'tool_use', id: 'f1', name: 'project_file', input: { find: 'E17' } }] } };
@@ -25,7 +26,7 @@ with sync_playwright() as p:
         if not pg.evaluate("() => document.querySelector('[data-sec=cloud]').open"): pg.click('[data-sec=cloud] summary')
         pg.wait_for_timeout(200)
     start(); W = lambda: pg.wait_for_timeout(250); sec = lambda: pg.inner_text('[data-sec=cloud]')
-    check(pg.locator('#aiProv option').count() == 4 and pg.input_value('#aiModel') == 'c-1', 'services and the model of the first one')
+    check(pg.locator('#aiProv option').count() == 5 and pg.input_value('#aiModel') == 'c-1', 'services and the model of the first one')
     pg.select_option('#aiProv', 'gemini'); W()
     check(pg.input_value('#aiModel') == 'g-1' and 'Google (Gemini)' in sec(), 'another service: its model, and the text says where the data goes')
     pg.fill('#aiQ', 'why?'); pg.click('#aiAsk'); W(); check(pg.evaluate('() => window.__log.length') == 0, 'no key: nothing is sent')
@@ -45,6 +46,16 @@ with sync_playwright() as p:
     over = pg.evaluate("() => { const s = document.querySelector('[data-sec=cloud]'), r = s.getBoundingClientRect(); return [...s.querySelectorAll('input,select,button')].filter(e => e.getBoundingClientRect().right > r.right + 1).map(e => e.id) }")
     check(not over, 'everything fits the panel: %s' % over)
     pg.select_option('#aiProv', 'gemini'); W(); start(); check(pg.input_value('#aiProv') == 'gemini' and pg.input_value('#aiModel') == 'm-2', 'choice kept after a restart')
+    # ChatGPT plan: sign in with the browser instead of a key
+    pg.select_option('#aiProv', 'chatgpt'); W(); check(pg.locator('#aiKey').count() == 0 and 'Continue with ChatGPT' in sec() and 'never sees your password' in sec(), 'ChatGPT plan: button instead of a key')
+    pg.fill('#aiQ', 'why?'); k0 = pg.evaluate('() => window.__log.length'); pg.click('#aiAsk'); W(); check(pg.evaluate('() => window.__log.length') == k0, 'not signed in: nothing is sent')
+    pg.click('#aiIn'); pg.wait_for_timeout(80); check('Waiting for the browser' in sec(), 'waits'); pg.click('#aiIn'); pg.wait_for_timeout(400); check('Sign-in was cancelled' in sec() and 'Continue with ChatGPT' in sec(), 'second click starts again; cancelled is shown')
+    pg.wait_for_timeout(700); pg.click('#aiIn'); pg.wait_for_timeout(500)
+    check(pg.locator('#dlgTell[open]').count() == 1 and "You're using your ChatGPT plan" in pg.inner_text('#dlgTell'), 'welcome once'); pg.click('#tellOk')
+    check('a<b>@c.de' in sec() and 'Using ChatGPT plan' in sec() and pg.get_attribute('[data-sec=cloud] a', 'href') == 'https://chatgpt.com/settings/usage' and 'Connected. 2 models' in sec(), 'signed in, link to the usage')
+    over = pg.evaluate("() => { const s = document.querySelector('[data-sec=cloud]'), r = s.getBoundingClientRect(); return [...s.querySelectorAll('input,select,button')].filter(e => e.getBoundingClientRect().right > r.right + 1).map(e => e.id) }"); check(not over, 'fits: %s' % over)
+    pg.click('#aiOut'); W(); check('Signed out.' in sec() and 'Continue with ChatGPT' in sec(), 'signed out'); pg.click('#aiIn'); pg.wait_for_timeout(500); check(pg.locator('#dlgTell[open]').count() == 0, 'no second welcome')
+    pg.select_option('#aiProv', 'gemini'); W()
     # an agent of this project: template, notes, file, question, correction, save and open, undo, other plant
     sc = lambda: pg.evaluate('() => window.PBAPP.scene().agents || []')
     check(pg.locator('#aiAgEdit').count() == 0 and sc() == [], 'no agent at first')

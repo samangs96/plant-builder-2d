@@ -21,9 +21,10 @@
 - AI tab, offline: troubleshooting, maintenance (learns normal motor behaviour, warns early, estimates the
   minutes left), PID tuning by a step test on a copy of the plant, PLC test with a report, electrical
   estimates. New element "AI maintenance agent" sends Health, Warn, Alarm, RUL to the PLC.
-  Optional AI assistant that answers in words (Windows app), with the user's own API key: Claude, GPT, Gemini,
-  DeepSeek, Kimi, OpenRouter; for companies Microsoft Azure, Mistral (EU servers), Amazon Bedrock, NVIDIA NIM or an
-  own OpenAI compatible server; or a model on the PC (Ollama, LM Studio). Without a key nothing leaves the PC.
+  Optional AI assistant that answers in words (Windows app), with the user's own API key: Claude, GPT (also Codex
+  models), Gemini, the Antigravity agent of Google, DeepSeek, Kimi, OpenRouter; for companies Microsoft Azure,
+  Mistral (EU servers), Amazon Bedrock, NVIDIA NIM or an own OpenAI compatible server. Without a key: sign in with
+  your ChatGPT plan, or a model on the PC (Ollama, LM Studio). Nothing leaves the PC until you ask an online service.
 - Project agents: make your own agent for a plant (seven templates: troubleshooter, PLC programmer, commissioning
   tester, operator helper and more), give it notes and project files, and teach it by correcting an answer. It is
   saved in the plant file, can be moved to another plant, and is never part of the HMI and PLC exports.

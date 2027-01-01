@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('pbNative', {
   log: (m) => ipcRenderer.invoke('pb:log', m),
   codesys: (job) => ipcRenderer.invoke('pb:cds', job),
   aiKey: (q) => ipcRenderer.invoke('pb:ai-key', q),
+  aiLogin: () => ipcRenderer.invoke('pb:ai-login'),
+  aiLogout: () => ipcRenderer.invoke('pb:ai-logout'),
   aiModels: (q) => ipcRenderer.invoke('pb:ai-models', q),
   aiChat: (req) => ipcRenderer.invoke('pb:ai-chat', req),
   onMenu: (fn) => ipcRenderer.on('pb:menu', (e, what) => fn(what)),

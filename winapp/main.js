@@ -282,13 +282,18 @@ ipcMain.handle('pb:ai-key', (ev, q) => {
   const AP = require('./drivers/ai_providers'), q1 = q || {};
   try {
     const ep = AP.endpoint(q1.provider || 'anthropic', q1.base);
-    if (q1.set !== undefined) { const o = keys(); o[ep.slot] = q1.set ? seal(String(q1.set)).toString('base64') : ''; fs.writeFileSync(keyFile(), JSON.stringify(o)); if (ep.id === 'anthropic' && !q1.set && fs.existsSync(keyFile1())) fs.writeFileSync(keyFile1(), ''); }
+    if (q1.set !== undefined && !ep.p.login) { const o = keys(); o[ep.slot] = q1.set ? seal(String(q1.set)).toString('base64') : ''; fs.writeFileSync(keyFile(), JSON.stringify(o)); if (ep.id === 'anthropic' && !q1.set && fs.existsSync(keyFile1())) fs.writeFileSync(keyFile1(), ''); }
+    if (ep.p.login) { const r = gptStore.get(); return { has: !!r.access_token, who: r.access_token ? r.email || 'signed in' : '', list: AP.list() }; }
     return { has: !!readKey(ep.slot), list: AP.list() };
   } catch (e) { return { has: false, error: String(e.message || e), list: AP.list() }; }
 });
-const aiEnd = (q) => { const AP = require('./drivers/ai_providers'), ep = AP.endpoint(q.provider || 'anthropic', q.base), key = readKey(ep.slot); if (!key && !ep.p.local && !ep.p.optKey) throw new Error('No API key saved for ' + ep.p.name + '.'); return { AP, ep, key }; };
-ipcMain.handle('pb:ai-models', async (ev, q) => { try { const { AP, ep, key } = aiEnd(q || {}); return { ok: true, models: await AP.models(ep, key) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } });
-ipcMain.handle('pb:ai-chat', async (ev, q) => { try { const { AP, ep, key } = aiEnd(q || {}); return { ok: true, msg: await AP.chat(ep, key, q) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } });
+/* "Continue with ChatGPT": the record with the tokens lies in the same encrypted store and never goes to the page */
+const gptStore = { get: () => { try { return JSON.parse(readKey('chatgpt')) || {}; } catch (e) { return {}; } }, set: (r) => { const o = keys(); o.chatgpt = seal(JSON.stringify(r)).toString('base64'); fs.writeFileSync(keyFile(), JSON.stringify(o), { mode: 0o600 }); } };
+ipcMain.handle('pb:ai-login', async () => { try { const r = await require('./drivers/ai_chatgpt').login(gptStore, (u) => shell.openExternal(u)); if (win && !win.isDestroyed()) win.focus(); return { ok: true, who: r.email || 'signed in' }; } catch (e) { return { ok: false, error: String(e.message || e) }; } });
+ipcMain.handle('pb:ai-logout', async () => { try { return { ok: await require('./drivers/ai_chatgpt').logout(gptStore) }; } catch (e) { return { ok: false }; } });
+const aiEnd = async (q) => { const AP = require('./drivers/ai_providers'), ep = AP.endpoint(q.provider || 'anthropic', q.base), key = ep.p.login ? await require('./drivers/ai_chatgpt').token(gptStore) : readKey(ep.slot); if (!key && !ep.p.local && !ep.p.optKey) throw new Error('No API key saved for ' + ep.p.name + '.'); return { AP, ep, key }; };
+ipcMain.handle('pb:ai-models', async (ev, q) => { try { const { AP, ep, key } = await aiEnd(q || {}); return { ok: true, models: await AP.models(ep, key) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } });
+ipcMain.handle('pb:ai-chat', async (ev, q) => { try { const { AP, ep, key } = await aiEnd(q || {}); return { ok: true, msg: await AP.chat(ep, key, q) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } });
 ipcMain.handle('pb:info', () => ({ version: app.getVersion(), electron: process.versions.electron, out: outDir() }));
 
 app.whenReady().then(() => { menu(); createWindow(); });
