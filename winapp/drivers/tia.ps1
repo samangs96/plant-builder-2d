@@ -217,8 +217,23 @@ try {
     $dir = [string]$work.dir
     # the PLC connection: a connection in the panel's own Connections editor. Openness does not list the ones drawn in
     # Devices & networks, and an import with a wrong connection name can close TIA Portal, so no name is guessed.
-    $conn = @($hmi.Connections | ForEach-Object { [string]$_.Name }) | Select-Object -First 1
-    if (-not $conn) { $tia.Dispose(); Done $false ('The panel ' + $devName + ' needs a PLC connection in its own Connections editor (one drawn in Devices & networks is not visible to Openness). In TIA Portal: ' + $devName + ' > Connections > <Add new>, Communication driver SIMATIC S7 1500, Interface ETHERNET, PLC address = the PLC (for PLCSIM Advanced the instance IP). Then try again.') }
+    $conn = $null
+    if ($true) {
+      # first choice: the connection the panel's own HMI tags already use. An integrated connection (drawn in
+      # Devices & networks, or made by dragging a PLC tag onto a screen) is not in Connections, but its tags name it
+      foreach ($tt in @($hmi.TagFolder.TagTables)) {
+        if ($conn) { break }
+        if ($tt.Name -eq 'PlantBuilder') { continue }
+        try {
+          $xf = Join-Path ([IO.Path]::GetTempPath()) ('pb_conn_' + [Guid]::NewGuid().ToString('N') + '.xml')
+          $tt.Export((New-Object IO.FileInfo $xf), [Enum]::Parse((T 'Siemens.Engineering.ExportOptions'), 'None'))
+          $m = [regex]::Match([IO.File]::ReadAllText($xf), '<Connection TargetID="@OpenLink">\s*<Name>([^<]+)</Name>')
+          if ($m.Success) { $conn = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value); Log ('Connection from tag table ' + $tt.Name + ': ' + $conn) }
+        } catch { Note ('tag table ' + $tt.Name + ': ' + $_.Exception.Message) }
+      }
+    }
+    if (-not $conn) { $conn = @($hmi.Connections | ForEach-Object { [string]$_.Name }) | Select-Object -First 1 }
+    if (-not $conn) { $tia.Dispose(); Done $false ('The panel ' + $devName + ' has no PLC connection that Openness can see. In TIA Portal drag one PLC tag onto a screen of ' + $devName + ' (this makes the connection and an HMI tag that names it), or add one in ' + $devName + ' > Connections. Then try again.') }
     Log ('Panel ' + $devName + ' (' + $W + ' x ' + $H + '), connection ' + $conn)
     $tImp = [Enum]::Parse((T 'Siemens.Engineering.ImportOptions'), 'Override')
     function Why($e) { $m = $e.Exception.Message; $x = $e.Exception.InnerException; while ($x) { $m += ' | ' + $x.Message; $x = $x.InnerException }; return $m }
