@@ -261,40 +261,34 @@ ipcMain.handle('pb:cds', async (ev, job) => {
   }
   return { ok: true, msg: 'Files ready. Run ' + script + ' in CODESYS (Tools > Scripting > Execute Script File...).' };
 });
-/* Optional cloud assistant. Nothing goes to the internet unless the user saved an API key in the AI tab.
-   The key is kept in the user's profile, encrypted with Windows (safeStorage) when that is available. */
-const keyFile = () => path.join(app.getPath('userData'), 'ai-key.bin');
-ipcMain.handle('pb:ai-key', (ev, set) => {
-  const { safeStorage } = require('electron');
-  try {
-    if (set === undefined) { if (!fs.existsSync(keyFile())) return { has: false }; return { has: true }; }
-    if (!set) { if (fs.existsSync(keyFile())) fs.writeFileSync(keyFile(), ''); return { has: false }; }
-    const enc = safeStorage && safeStorage.isEncryptionAvailable() ? Buffer.concat([Buffer.from('E1'), safeStorage.encryptString(String(set))]) : Buffer.from('P1' + String(set));
-    fs.writeFileSync(keyFile(), enc); return { has: true };
-  } catch (e) { return { has: false, error: String(e.message || e) }; }
-});
-function readKey() {
-  const { safeStorage } = require('electron');
-  if (!fs.existsSync(keyFile())) return '';
-  const b = fs.readFileSync(keyFile()); if (b.length < 3) return '';
-  const tag = b.slice(0, 2).toString();
-  return tag === 'E1' ? safeStorage.decryptString(b.slice(2)) : b.slice(2).toString();
+/* Optional assistant that answers in words (AI tab): Claude, GPT, Gemini, DeepSeek, Kimi, OpenRouter, Ollama, LM Studio ...
+   (drivers/ai_providers.js). Nothing goes out unless the user saved a key or chose a local model, and asks. One key for
+   each service, sent only to that service; kept in the user's profile, encrypted with Windows when that is available. */
+const keyFile = () => path.join(app.getPath('userData'), 'ai-keys.json');
+const keyFile1 = () => path.join(app.getPath('userData'), 'ai-key.bin'); /* first beta: one key, for Anthropic */
+function unseal(b) {
+  const { safeStorage } = require('electron'); if (!b || b.length < 3) return '';
+  return b.slice(0, 2).toString() === 'E1' ? safeStorage.decryptString(b.slice(2)) : b.slice(2).toString();
 }
-ipcMain.handle('pb:ai-chat', async (ev, req) => {
-  const key = readKey();
-  if (!key) return { ok: false, error: 'No API key saved (AI tab, Cloud assistant).' };
-  const body = JSON.stringify({ model: req.model || 'claude-sonnet-5-5', max_tokens: req.max_tokens || 1500, system: req.system || '', messages: req.messages || [], tools: req.tools || [] });
-  return await new Promise((resolve) => {
-    const r = require('https').request({ host: 'api.anthropic.com', path: '/v1/messages', method: 'POST', timeout: 90000,
-      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-length': Buffer.byteLength(body) } }, (res) => {
-      let d = ''; res.setEncoding('utf8'); res.on('data', (c) => { d += c; });
-      res.on('end', () => { try { const j = JSON.parse(d); resolve(res.statusCode === 200 ? { ok: true, msg: j } : { ok: false, error: (j.error && j.error.message) || ('HTTP ' + res.statusCode) }); } catch (e) { resolve({ ok: false, error: 'HTTP ' + res.statusCode }); } });
-    });
-    r.on('error', (e) => resolve({ ok: false, error: String(e.message || e) }));
-    r.on('timeout', () => { r.destroy(); resolve({ ok: false, error: 'timeout' }); });
-    r.write(body); r.end();
-  });
+function seal(k) { const { safeStorage } = require('electron'); return safeStorage && safeStorage.isEncryptionAvailable() ? Buffer.concat([Buffer.from('E1'), safeStorage.encryptString(k)]) : Buffer.from('P1' + k); }
+function keys() {
+  let o = {}; try { o = JSON.parse(fs.readFileSync(keyFile(), 'utf8')) || {}; } catch (e) { o = {}; }
+  if (o.anthropic === undefined) try { const b = fs.readFileSync(keyFile1()); if (b.length > 2) o.anthropic = b.toString('base64'); } catch (e) { /* none */ }
+  return o;
+}
+const readKey = (slot) => { const k = keys(); return Object.prototype.hasOwnProperty.call(k, slot) ? unseal(Buffer.from(k[slot] || '', 'base64')) : ''; };
+/* {provider, base, set}: set undefined = only ask, '' = remove */
+ipcMain.handle('pb:ai-key', (ev, q) => {
+  const AP = require('./drivers/ai_providers'), q1 = q || {};
+  try {
+    const ep = AP.endpoint(q1.provider || 'anthropic', q1.base);
+    if (q1.set !== undefined) { const o = keys(); o[ep.slot] = q1.set ? seal(String(q1.set)).toString('base64') : ''; fs.writeFileSync(keyFile(), JSON.stringify(o)); if (ep.id === 'anthropic' && !q1.set && fs.existsSync(keyFile1())) fs.writeFileSync(keyFile1(), ''); }
+    return { has: !!readKey(ep.slot), list: AP.list() };
+  } catch (e) { return { has: false, error: String(e.message || e), list: AP.list() }; }
 });
+const aiEnd = (q) => { const AP = require('./drivers/ai_providers'), ep = AP.endpoint(q.provider || 'anthropic', q.base), key = readKey(ep.slot); if (!key && !ep.p.local && !ep.p.optKey) throw new Error('No API key saved for ' + ep.p.name + '.'); return { AP, ep, key }; };
+ipcMain.handle('pb:ai-models', async (ev, q) => { try { const { AP, ep, key } = aiEnd(q || {}); return { ok: true, models: await AP.models(ep, key) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } });
+ipcMain.handle('pb:ai-chat', async (ev, q) => { try { const { AP, ep, key } = aiEnd(q || {}); return { ok: true, msg: await AP.chat(ep, key, q) }; } catch (e) { return { ok: false, error: String(e.message || e) }; } });
 ipcMain.handle('pb:info', () => ({ version: app.getVersion(), electron: process.versions.electron, out: outDir() }));
 
 app.whenReady().then(() => { menu(); createWindow(); });

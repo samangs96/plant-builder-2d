@@ -226,4 +226,4 @@ starter program lights the yellow tower lamp on Warn and the red one on Alarm, a
 
 **AI tab** (offline): troubleshooting, maintenance warnings with the minutes left, PID tuning by a step
 test on a copy of the plant, a PLC test with a report, and electrical estimates. The *AI maintenance agent*
-element sends Health, Warn, Alarm and RUL to your PLC. A cloud assistant is optional, with your own key.
+element sends Health, Warn, Alarm and RUL to your PLC. An AI assistant that answers in words is optional: with your own key for Claude, GPT, Gemini, DeepSeek, Kimi or OpenRouter, or with a model on your PC (Ollama, LM Studio).

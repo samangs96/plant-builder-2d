@@ -1178,7 +1178,7 @@ function helpHtml() {
 <p class="small"><b>Process and PID.</b> Tanks give the level (and the temperature with a heater), transmitters measure level, temperature, pressure and flow. For a PID loop use analog actuators: a valve set to <i>Control valve 0-100 %</i> (Set, Pos), a pump with a <i>speed drive</i> (Speed, SpdAct) and a heater with <i>power 0-100 %</i> (HeatPwr). The sample plant <i>PID and cascade control</i> has a level loop (master) giving the flow set point to a flow loop (slave) on the control valve, and a temperature loop on the heater. Built-in logic runs these loops with simple PI controllers; with <i>Logic: PLC</i> your own PID (for example PID_Compact) does it.</p>
 <p class="small"><b>Drives, servo and encoder.</b> A <i>Motor with drive</i> runs on a contactor (Run, FB, Trip) or a frequency converter (Run, Speed 0..27648 = 0..rated rpm, SpdAct, Ready, Fault with a fault code, Reset). The frequency converter has a <i>Control mode</i> like a real drive: <b>V/f</b> (the speed drops a little with the load, about 3 % at rated torque, and recovers slowly), <b>sensorless vector</b> (holds the speed within about 0.5 %), <b>vector with encoder</b> (exact, needs the encoder; a broken encoder is fault 4), <b>torque control</b> (TrqSet in 0.1 % of rated torque, the load decides the speed and Speed is the speed limit, as for winders and tension control) or <b>chosen by the PLC</b> (Mode 0 V/f, 1 sensorless vector, 2 vector, 3 torque). TrqAct (0.1 %) reports the motor torque. Without a <i>brake resistor</i> the drive can brake with only about 30 % torque, so a big load stops slower than the ramp (as a real drive's DC-link controller does). A V/f drive that cannot hold the load stalls on its current limit and trips with overcurrent. A contactor start takes 4..6 × the rated current. With monitoring it also sends the motor current (0.1 A), the winding temperature (°C) and the vibration (0.1 mm/s), and an encoder on the shaft counts 4 × the pulses per revolution. Choose a <i>Fault to practice</i>: a bearing that wears out (vibration and heat rise, then a bearing fault), an overload, or an encoder that stops counting; good for maintenance warnings and troubleshooting. A <i>Servo axis</i> works like a positioning drive: Enable, Home, Start with PosSet (0.01 mm) and VelSet (mm/s), Jog; it answers Ready, Homed, Busy, InPos, PosAct and a fault code (target outside, no homing, axis blocked). A conveyor can run on a frequency converter too (Motor: Frequency converter). Your PLC uses its own blocks on these signals: a counter or high-speed-counter logic on Enc, PID on SpdAct, your own sequence or a motion block of your own on the axis. Sample plant: <i>Drives, servo and encoder</i>.</p>
 <p class="small"><b>Pharma and food.</b> The <i>Tablet counter</i> counts tablets into a pill bottle or a blister card (Count, Full, Tabs = tablets counted). The <i>Heat sealer</i> seals blister foil and tray lids (Seal, Done, Temp); it seals only when its jaws are at 90 % of the set temperature, so a cold start is something your program has to wait for. The <i>Serial printer</i> prints a serial number for track and trace (Print, Done, Serial = last number printed). The <i>Metal detector / X-ray</i> sets Out for a contaminated product (the feeder's defective share); reject it with a pusher. Products: vial, pill bottle, blister card. Sample plants: <i>Pharma packaging</i> and <i>Food tray line</i>.</p>
-<p class="small"><b>AI tab.</b> Offline agents that work on the running plant, with the built-in logic or with your PLC. <i>Troubleshooting</i> explains drive and axis faults and finds stations that wait for a command, blocked conveyors and set points that are 0. <i>Maintenance</i> learns each motor's normal current, temperature and vibration, then warns on unusual values or a rising trend and estimates the minutes left; the <i>AI agent</i> element watches one device and sends Health (%), Warn, Alarm, RUL (minutes left) and Learned to your PLC. It can watch a motor (current, temperature, vibration), a station, own machine, valve or robot (it learns how long each action takes and warns when it gets slower or the feedback does not come), a pump (no feedback, dry running, suction tank empty soon), a servo axis (move times, faults), a conveyor (blocked time), a tank (minutes until full or empty) or a sensor (products pass but the signal does not change). Stations, machines, valves and robots have a <i>Fault to practice</i>: slower each cycle, or stuck after 8 cycles. One click: select the device and press <b>+ AI agent</b> in Properties (free addresses included). <code>Msg</code> says why it warns (0 OK, 1 learning, 2 slower than normal, 3 stuck, ...), <code>Relearn</code> (rising edge, from your PLC or the HMI button <i>Maintenance done</i>) repairs the practice wear and learns again. HMI screens show each agent as a faceplate in a bar on the right. <i>PID tuning</i> makes a step test on a copy of the plant and suggests PI settings (also for PID_Compact). <i>PLC test</i> presses Start, Stop and the emergency stop, faults each drive and produces for a minute, then writes a report. <i>Electrical</i> estimates protection, fuses, cables and I/O modules. The <i>Cloud assistant</i> is optional: with your own API key it answers questions about the plant and uses these agents as tools; without a key nothing leaves the PC.</p>
+<p class="small"><b>AI tab.</b> Offline agents that work on the running plant, with the built-in logic or with your PLC. <i>Troubleshooting</i> explains drive and axis faults and finds stations that wait for a command, blocked conveyors and set points that are 0. <i>Maintenance</i> learns each motor's normal current, temperature and vibration, then warns on unusual values or a rising trend and estimates the minutes left; the <i>AI agent</i> element watches one device and sends Health (%), Warn, Alarm, RUL (minutes left) and Learned to your PLC. It can watch a motor (current, temperature, vibration), a station, own machine, valve or robot (it learns how long each action takes and warns when it gets slower or the feedback does not come), a pump (no feedback, dry running, suction tank empty soon), a servo axis (move times, faults), a conveyor (blocked time), a tank (minutes until full or empty) or a sensor (products pass but the signal does not change). Stations, machines, valves and robots have a <i>Fault to practice</i>: slower each cycle, or stuck after 8 cycles. One click: select the device and press <b>+ AI agent</b> in Properties (free addresses included). <code>Msg</code> says why it warns (0 OK, 1 learning, 2 slower than normal, 3 stuck, ...), <code>Relearn</code> (rising edge, from your PLC or the HMI button <i>Maintenance done</i>) repairs the practice wear and learns again. HMI screens show each agent as a faceplate in a bar on the right. <i>PID tuning</i> makes a step test on a copy of the plant and suggests PI settings (also for PID_Compact). <i>PLC test</i> presses Start, Stop and the emergency stop, faults each drive and produces for a minute, then writes a report. <i>Electrical</i> estimates protection, fuses, cables and I/O modules. The <i>AI assistant</i> is optional: it answers questions about the plant and uses these agents as tools. Choose the service (Claude, GPT, Gemini, DeepSeek, Kimi, OpenRouter or another one) and save your own API key, or use a model on your PC with Ollama or LM Studio. Without a key nothing leaves the PC.</p>
 <p class="small"><b>Edit, Run, Pause.</b> <i>Edit</i> builds and changes the plant. <i>Run</i> runs the simulation. <i>Pause</i> freezes it where it is (sensors and buttons too); <i>Run</i> goes on from there. Space switches between Run and Pause, <i>Reset</i> removes all products and starts the time again.</p>
 <p class="small"><b>Who moves the plant (Logic).</b></p>
 <ul class="small" style="margin:0 0 8px 18px;padding:0">
@@ -1292,8 +1292,22 @@ function tick(now) {
   uiT += dt; if (uiT > 0.25) { uiT = 0; liveVals(); status(); aiT = (aiT || 0) + 1; if (aiT >= 4) { aiT = 0; if (!$('p-ai').hidden) renderAI(false); } }
 }
 
-/* ---------- AI tab: offline agents on the running plant, optional cloud assistant ---------- */
-const AIS = { tune: null, tests: null, testRun: null, chat: [], busy: false, key: null, model: 'claude-sonnet-5-5' };
+/* ---------- AI tab: offline agents on the running plant, optional assistant in words ---------- */
+const AIS = { tune: null, tests: null, testRun: null, chat: [], busy: false, key: null, list: [], models: [], set: { provider: 'anthropic', model: {}, base: '' } };
+try { const s = JSON.parse(localStorage.getItem('pb2.ai.v1') || 'null'); if (s && s.provider) AIS.set = { provider: String(s.provider), model: Object.assign({}, s.model), base: String(s.base || '') }; } catch (e) { /* first start */ }
+/* the chosen AI service of the assistant in words (never the key) */
+const aiSave = () => { try { localStorage.setItem('pb2.ai.v1', JSON.stringify(AIS.set)); } catch (e) { /* private mode */ } };
+const aiProv = () => AIS.list.find((p) => p.id === AIS.set.provider) || { id: AIS.set.provider, name: 'Anthropic (Claude)', model: '' };
+const aiModel = () => AIS.set.model[AIS.set.provider] || aiProv().model || '';
+const aiReq = (o) => Object.assign({ provider: AIS.set.provider, base: AIS.set.base }, o);
+/* which models the service has: also shows at once whether the key works */
+async function aiLoadModels() {
+  const id = AIS.set.provider, r = await window.pbNative.aiModels(aiReq()); if (id !== AIS.set.provider) return;
+  AIS.models = (r.ok && r.models) || [];
+  if (r.ok && AIS.models.length && !AIS.models.includes(aiModel()) && (aiProv().local || !aiModel())) { AIS.set.model[id] = aiProv().local ? AIS.models[0] : ''; aiSave(); }
+  AIS.note = r.ok ? (AIS.models.length ? `Connected. ${AIS.models.length} models: choose one in the list.` : 'Connected, but it has no model yet.') : 'Not connected: ' + r.error;
+  renderAI(true);
+}
 function renderAI(full) {
   const AI = PB.AI, box = $('p-ai'); if (!AI || !box) return;
   if (!full && document.activeElement && box.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { aiLive(); return; }
@@ -1310,11 +1324,15 @@ function renderAI(full) {
   h += `<details class="aisec" data-sec="test"${AIS.open['test'] ? ' open' : ''}><summary>PLC test</summary><p class="small mut">Presses Start, Stop and the emergency stop, faults each running drive and produces for 60 s, then checks what the program did. Use it with Logic: PLC to test your own program. It takes about 2 minutes of plant time.</p><button id="aiTest">${AIS.testRun && !AIS.testRun.done ? 'Running…' : 'Run tests'}</button> ${AIS.tests ? '<button id="aiTestSave">Save report</button>' : ''}<div id="aiTestR">${AIS.tests ? `<pre>${esc(AI.report(AIS.tests, sim))}</pre>` : ''}</div></details>`;
   h += `<details class="aisec" data-sec="el"${AIS.open['el'] ? ' open' : ''}><summary>Electrical (estimates)</summary>${el.rows.length ? `<table><tr><th>Motor</th><th>kW</th><th>Protection</th><th>Fuse</th><th>Cable</th></tr>${el.rows.map((r) => `<tr><td>${esc(r.label)}<br><span class="mut">${r.In} A, ${esc(r.start)}</span></td><td>${r.P}</td><td>${esc(r.protect)}</td><td>${esc(r.fuse)}</td><td>${esc(r.cable)}</td></tr>`).join('')}</table>` : '<p class="small mut">No motor with drive in this plant.</p>'}
     <p class="small">I/O: ${el.io.DI} DI, ${el.io.DQ} DQ, ${el.io.AI} AI, ${el.io.AQ} AQ${el.io.DInt ? `, ${el.io.DInt} counters (DInt)` : ''} → about ${el.mods.DI} × DI 16, ${el.mods.DQ} × DQ 16, ${el.mods.AI} × AI 8, ${el.mods.AQ} × AQ 4 modules.</p><p class="small mut">${esc(el.note)}</p></details>`;
-  h += `<details class="aisec" data-sec="cloud"${AIS.open['cloud'] ? ' open' : ''}><summary>Cloud assistant (optional)</summary>${window.pbNative ? `<p class="small mut">Ask questions about the running plant in your own words. It uses Claude with <b>your</b> API key and the agents above as tools. Only then the plant state goes over the internet; without a key nothing leaves this PC.</p>
-    <div class="row"><input id="aiKey" type="password" placeholder="${AIS.key ? 'key saved' : 'API key (sk-ant-…)'}" style="flex:1"> <button id="aiKeySave">Save key</button> ${AIS.key ? '<button id="aiKeyDel">Remove</button>' : ''}</div>
-    <div class="row"><label class="small">Model <input id="aiModel" value="${esc(AIS.model)}" style="width:150px"></label></div>
+  const pv = aiProv(), to = pv.local ? 'The model runs on this PC: nothing goes over the internet.' : `When you ask, the question and the plant state go to <b>${esc(pv.id === 'custom' ? (AIS.set.base || 'this service') : pv.name)}</b>. The service charges you for it.`;
+  h += `<details class="aisec" data-sec="cloud"${AIS.open['cloud'] ? ' open' : ''}><summary>AI assistant (optional)</summary>${window.pbNative && window.pbNative.aiModels ? `<p class="small mut">Choose an AI service. It uses the agents above as tools. Without a key, or with a model on this PC, nothing leaves this PC.</p>
+    <div class="row"><span>Service</span><select id="aiProv">${AIS.list.map((p) => `<option value="${esc(p.id)}"${p.id === pv.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+    ${pv.id === 'custom' ? `<div class="row"><span>Address</span><input id="aiBase" value="${esc(AIS.set.base)}" placeholder="https://api.example.com/v1"></div>` : ''}
+    ${pv.local ? '' : `<div class="row"><input id="aiKey" type="password" placeholder="${AIS.key ? 'key saved' : 'API key'}" style="flex:1;min-width:0"> <button id="aiKeySave">Save key</button> ${AIS.key ? '<button id="aiKeyDel">Remove</button>' : ''}</div>`}
+    <div class="row"><span>Model</span><input id="aiModel" list="aiModelL" value="${esc(aiModel())}" placeholder="choose or type" style="flex:1;min-width:0"> <button id="aiModels">Models</button><datalist id="aiModelL">${AIS.models.map((m) => `<option value="${esc(m)}">`).join('')}</datalist></div>
+    ${AIS.note ? `<p class="small" id="aiNote">${esc(AIS.note)}</p>` : ''}<p class="small mut">${to}${pv.local || pv.id === 'custom' ? '' : ' It needs an API key; a ChatGPT, Claude or Gemini subscription is not one.'}</p>
     <div id="aiChat">${AIS.chat.filter((m) => m.show).map((m) => `<div class="aif ${m.role === 'user' ? '' : 'ok'}">${esc(m.show)}</div>`).join('')}</div>
-    <div class="row"><input id="aiQ" placeholder="Why does the line stop? How do I tune the level loop?" style="flex:1"> <button id="aiAsk"${AIS.busy ? ' disabled' : ''}>${AIS.busy ? '…' : 'Ask'}</button></div>` : '<p class="small mut">In the Windows app.</p>'}</details>`;
+    <div class="row"><input id="aiQ" placeholder="Why does the line stop?" style="flex:1;min-width:0"> <button id="aiAsk"${AIS.busy ? ' disabled' : ''}>${AIS.busy ? '…' : 'Ask'}</button></div>` : '<p class="small mut">In the Windows app.</p>'}</details>`;
   box.innerHTML = h;
   for (const d of box.querySelectorAll('details[data-sec]')) d.ontoggle = () => { AIS.open[d.dataset.sec] = d.open ? 1 : 0; };
   aiLive();
@@ -1337,12 +1355,17 @@ function renderAI(full) {
     renderAI(true);
   });
   on('aiTestSave', () => saveFile(fileBase() + '_PLC_test_report.md', AI.report(AIS.tests, sim)));
-  on('aiKeySave', async () => { const k = $('aiKey').value.trim(); if (!k) return; const r = await window.pbNative.aiKey(k); AIS.key = r.has; alertNote(r.has ? 'Key saved on this PC.' : 'Not saved: ' + (r.error || '')); renderAI(true); });
-  on('aiKeyDel', async () => { const r = await window.pbNative.aiKey(''); AIS.key = r.has; renderAI(true); });
+  const ask = async () => { const r = await window.pbNative.aiKey(aiReq()); AIS.list = (r && r.list) || AIS.list; AIS.key = !!(r && r.has); renderAI(true); };
+  on('aiKeySave', async () => { const k = $('aiKey').value.trim(); if (!k) return; const r = await window.pbNative.aiKey(aiReq({ set: k })); AIS.key = r.has; AIS.note = r.has ? 'Key saved on this PC. Checking it…' : 'Not saved: ' + (r.error || ''); renderAI(true); if (r.has) aiLoadModels(); });
+  on('aiKeyDel', async () => { const r = await window.pbNative.aiKey(aiReq({ set: '' })); AIS.key = r.has; AIS.note = ''; AIS.models = []; renderAI(true); });
+  on('aiModels', () => { AIS.note = 'Asking the service…'; renderAI(true); aiLoadModels(); });
+  /* another service starts a new conversation: it does not get what was said to the one before */
+  const sp = $('aiProv'); if (sp) sp.onchange = () => { AIS.set.provider = sp.value; AIS.chat = []; AIS.models = []; AIS.note = ''; aiSave(); ask(); };
+  const sb = $('aiBase'); if (sb) sb.onchange = () => { AIS.set.base = sb.value.trim(); AIS.chat = []; AIS.models = []; AIS.note = ''; aiSave(); ask(); };
   on('aiAsk', () => aiAsk());
   const q = $('aiQ'); if (q) q.onkeydown = (ev) => { if (ev.key === 'Enter') aiAsk(); };
-  const m = $('aiModel'); if (m) m.onchange = () => { AIS.model = m.value.trim() || 'claude-sonnet-5-5'; };
-  if (window.pbNative && window.pbNative.aiKey && AIS.key === null) window.pbNative.aiKey().then((r) => { AIS.key = !!(r && r.has); renderAI(true); });
+  const m = $('aiModel'); if (m) m.onchange = () => { AIS.set.model[AIS.set.provider] = m.value.trim(); aiSave(); };
+  if (window.pbNative && window.pbNative.aiModels && AIS.key === null) { AIS.key = false; ask(); }
 }
 function aiLive() {
   const AI = PB.AI, d = $('aiDiag'), m = $('aiMon'); if (!d) return;
@@ -1371,22 +1394,23 @@ function aiChart(r) {
 }
 async function aiAsk() {
   const q = $('aiQ'); if (!q || AIS.busy) return; const text = q.value.trim(); if (!text) return;
-  if (!AIS.key) { alertNote('Save your API key first.'); return; }
-  AIS.chat.push({ role: 'user', content: text, show: text }); AIS.busy = true; renderAI(true);
+  if (!AIS.key && !aiProv().optKey && !aiProv().local) { alertNote('Save your API key first.'); return; }
+  const who = AIS.set.provider, where = AIS.set.base, chat = AIS.chat; /* of this question, also when the service is changed meanwhile */
+  chat.push({ role: 'user', content: text, show: text }); AIS.busy = true; renderAI(true);
   const system = 'You help a PLC programmer with a simulated plant in Plant Builder 2D. Signals: analog values 0..27648 = 0..100 %, positions in 0.01 mm. Use the tools to look at the plant before you answer. Answer briefly, in the language of the question, with concrete PLC signal names.';
-  const msgs = AIS.chat.filter((m) => m.role).map((m) => ({ role: m.role, content: m.content }));
+  const msgs = chat.filter((m) => m.role).map((m) => ({ role: m.role, content: m.content }));
   try {
     for (let i = 0; i < 6; i++) {
-      const r = await window.pbNative.aiChat({ model: AIS.model, system, messages: msgs, tools: PB.AI.TOOLS });
-      if (!r.ok) { AIS.chat.push({ show: 'Error: ' + r.error }); break; }
+      const r = await window.pbNative.aiChat({ provider: who, base: where, model: aiModel(), system, messages: msgs, tools: PB.AI.TOOLS });
+      if (!r.ok) { chat.push({ show: 'Error: ' + r.error }); break; }
       const c = r.msg.content || []; msgs.push({ role: 'assistant', content: c });
       const uses = c.filter((b) => b.type === 'tool_use');
-      if (!uses.length) { const t = c.filter((b) => b.type === 'text').map((b) => b.text).join('\n'); AIS.chat.push({ role: 'assistant', content: c, show: t }); break; }
+      if (!uses.length) { const t = c.filter((b) => b.type === 'text').map((b) => b.text).join('\n'); chat.push({ role: 'assistant', content: c, show: t }); break; }
       const res = uses.map((u) => ({ type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(aiTool(u.name, u.input || {})).slice(0, 20000) }));
       msgs.push({ role: 'user', content: res });
-      AIS.chat.push({ role: 'assistant', content: c }, { role: 'user', content: res });
+      chat.push({ role: 'assistant', content: c }, { role: 'user', content: res });
     }
-  } catch (e) { AIS.chat.push({ show: 'Error: ' + e.message }); }
+  } catch (e) { chat.push({ show: 'Error: ' + e.message }); }
   AIS.busy = false; renderAI(true);
 }
 function aiTool(name, inp) {
