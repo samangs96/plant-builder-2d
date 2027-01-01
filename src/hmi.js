@@ -1569,7 +1569,8 @@ function tiaSpec(scene, W, H) {
       placed.push({ x, y: by, w: btn.length * (bw + 4), h: bh });
       by += 34;
     }
-    /* one indicator per signal: Q = command (green), I = feedback / sensor (yellow); numbers = value field with its name */
+    /* one indicator per signal: Q = command (green), I = feedback / sensor (yellow), a stack light in its own colours; numbers = value field with its name */
+    const LIGHTC = { R: '#e53935', Y: '#fdd835', G: '#43a047' };
     const ind = es.filter((s) => btn.indexOf(s) < 0 && s !== onFace && !(ls && s === ls));
     if (!ind.length) continue;
     const colW = 86, rowH = 15;
@@ -1605,7 +1606,7 @@ function tiaSpec(scene, W, H) {
     ind.forEach((s, j) => {
       const cx = pos.x + (j % cols) * colW, cy = pos.y + Math.floor(j / cols) * rowH, tag = hmiTag(s);
       if (s.t === 'Bool') {
-        lampItem('PB_' + id + '_' + s.n + '_L', cx + 6, cy + 7, 5, tag, s.d === 'Q' ? '#43a047' : '#fdd835', '#90a4ae', s.desc);
+        lampItem('PB_' + id + '_' + s.n + '_L', cx + 6, cy + 7, 5, tag, (el.type === 'light' && LIGHTC[s.n]) || (s.d === 'Q' ? '#43a047' : '#fdd835'), '#90a4ae', s.desc);
         text('PB_' + id + '_' + s.n + '_T', cx + 13, cy, colW - 14, rowH, s.n, '#37474f', 10);
       } else {
         /* the name gets room for the longer ones (Current, SpdAct, TrqAct); TwinCAT and CODESYS draw text a bit wider */

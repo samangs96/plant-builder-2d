@@ -49,6 +49,17 @@
   the other way round). The panel needs a connection in its own Connections editor. Tested on TP1200
   Comfort V17 in TIA Portal V21: 263 objects, 85 tags, compiles with 0 errors. These panels show no decimal
   point for an integer tag, so a scaled value shows the raw number with its factor (for example x0.1 mm/s).
+  Tested in the runtime simulation with PLCSIM Advanced: values, lamps and Maintenance done work. Fields and
+  labels are sized for the panel's style (Arial, value fields tall enough, the unit shortened to its factor
+  when the field is small), and every object stays inside the screen (0 warnings). The panel uses the PLC
+  connection that its own HMI tags already use (the one TIA Portal makes when you drag a PLC tag onto a
+  screen); a local connection is only the fallback.
+- Tidier windows app and page: the menu HMI holds Siemens TIA Portal, Beckhoff TwinCAT and CODESYS, each with
+  its own Build screen and connection check; Tools is gone. The I/O tab has one Export menu, a shorter table
+  (the meaning under the signal name) and "free addresses from byte" moved into the address map. When the PLC
+  is connected the connection panel folds into one line with PLC Run / Stop, Test all signals and
+  Disconnect. The AI tab sections fold and remember what is open.
+- HMI: the stack light's R, Y and G indicators light red, yellow and green (before all Q lamps were green).
 - Starter program: agents' Warn lights the yellow tower lamp, Alarm the red one and stops the line.
 - The plant keeps running at full speed when its window is covered or minimized (TIA Portal or TwinCAT in
   front); before, the simulation slowed down and the agents could not learn.
