@@ -3,9 +3,9 @@
 This tutorial takes you from an empty plant to a running PLC test and an HMI screen in TIA Portal,
 TwinCAT or CODESYS. Each step takes a few minutes. Everything runs on your own PC, offline.
 
-[![Plant Builder 2D in 50 seconds](media/promo_poster.jpg)](media/PlantBuilder2D_promo.mp4)
+[![Plant Builder 2D in one minute](media/promo_poster.jpg)](media/PlantBuilder2D_promo.mp4)
 
-*The 50 second video: [media/PlantBuilder2D_promo.mp4](media/PlantBuilder2D_promo.mp4)*
+*Videos: [one minute overview](media/PlantBuilder2D_promo.mp4) and [two minute tutorial](media/PlantBuilder2D_tutorial.mp4). With numbered pictures for every step: [the guide as PDF](PlantBuilder2D_User_Guide.pdf).*
 
 **Contents**
 

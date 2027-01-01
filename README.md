@@ -13,8 +13,10 @@ and test your program against a moving plant instead of a tag table.
 
 ![Bottling line running](docs/screenshots/01_run.png)
 
-**New here?** Read the step-by-step [tutorial](docs/TUTORIAL.md) and watch the
-[50 second video](docs/media/PlantBuilder2D_promo.mp4). Example plants are in [examples/](examples/).
+[![Watch the one minute video](docs/media/promo_poster.jpg)](docs/media/PlantBuilder2D_promo.mp4)
+
+**New here?** Open the illustrated [step-by-step guide (PDF)](docs/PlantBuilder2D_User_Guide.pdf), watch the
+[tutorial video](docs/media/PlantBuilder2D_tutorial.mp4) (2 minutes) or read the [tutorial](docs/TUTORIAL.md). Example plants are in [examples/](examples/).
 
 ## What it does
 

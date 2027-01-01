@@ -57,6 +57,8 @@
   numbers, negative values, scales, lamps and Maintenance done in the runtime simulation. Reviewed by Codex and
   Antigravity (Roundtable).
 - The message after a screen build no longer stops the running plant.
+- New illustrated step-by-step guide (PDF, 24 pages) with numbered pictures, a part about the AI agents (add, teach,
+  practise, use in the PLC program) and a troubleshooting table; new overview and tutorial videos.
 - Tidier Windows app and page: the menu HMI holds Siemens TIA Portal, Beckhoff TwinCAT and CODESYS, each with
   its own Build screen and connection check; Tools is gone. The I/O tab has one Export menu, a shorter table
   (the meaning under the signal name) and "free addresses from byte" moved into the address map. When the PLC
